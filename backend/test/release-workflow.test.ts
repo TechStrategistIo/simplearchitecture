@@ -31,7 +31,7 @@ function job(workflow: string, name: string): string {
   return next === -1 ? rest : rest.slice(0, next + 1);
 }
 
-const publicRepository = "github.repository == 'johannsmit/simplearchitecture'";
+const publicRepository = "github.repository == 'TechStrategistIo/simplearchitecture'";
 
 describe('the release workflow', () => {
   const publish = job(ci, 'publish');

@@ -30,7 +30,7 @@ const settings = new Map(
 describe('the Docker Compose example', () => {
   it('runs the published image at a version from the settings, never latest', () => {
     expect(service('app')).toContain(
-      'image: ghcr.io/johannsmit/simplearchitecture:${SIMPLEARCHITECTURE_VERSION:?',
+      'image: ghcr.io/TechStrategistIo/simplearchitecture:${SIMPLEARCHITECTURE_VERSION:?',
     );
     expect(compose).not.toMatch(/:latest\b/);
   });

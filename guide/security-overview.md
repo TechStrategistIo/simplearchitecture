@@ -117,8 +117,8 @@ Anyone can check that an image was built by this repository's release workflow a
 The signature:
 
 ```sh
-cosign verify ghcr.io/johannsmit/simplearchitecture:1.2.3 \
-  --certificate-identity "https://github.com/johannsmit/simplearchitecture/.github/workflows/ci.yml@refs/tags/v1.2.3" \
+cosign verify ghcr.io/TechStrategistIo/simplearchitecture:1.2.3 \
+  --certificate-identity "https://github.com/TechStrategistIo/simplearchitecture/.github/workflows/ci.yml@refs/tags/v1.2.3" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -127,8 +127,8 @@ It prints the verified signature and exits with `0`; any other identity, issuer 
 The SBOM, fetched from the image with its signature checked:
 
 ```sh
-cosign verify-attestation ghcr.io/johannsmit/simplearchitecture:1.2.3 --type cyclonedx \
-  --certificate-identity "https://github.com/johannsmit/simplearchitecture/.github/workflows/ci.yml@refs/tags/v1.2.3" \
+cosign verify-attestation ghcr.io/TechStrategistIo/simplearchitecture:1.2.3 --type cyclonedx \
+  --certificate-identity "https://github.com/TechStrategistIo/simplearchitecture/.github/workflows/ci.yml@refs/tags/v1.2.3" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   | jq -r .payload | base64 -d | jq .predicate > sbom.cdx.json
 ```
@@ -142,8 +142,8 @@ jq -r '.components[] | "\(.name) \(.version)"' sbom.cdx.json | sort
 GitHub's build provenance and SBOM attestations can be checked too, with the GitHub CLI. That is the one check that needs a GitHub sign-in (any account):
 
 ```sh
-gh attestation verify oci://ghcr.io/johannsmit/simplearchitecture:1.2.3 --repo johannsmit/simplearchitecture
-gh attestation verify oci://ghcr.io/johannsmit/simplearchitecture:1.2.3 --repo johannsmit/simplearchitecture \
+gh attestation verify oci://ghcr.io/TechStrategistIo/simplearchitecture:1.2.3 --repo TechStrategistIo/simplearchitecture
+gh attestation verify oci://ghcr.io/TechStrategistIo/simplearchitecture:1.2.3 --repo TechStrategistIo/simplearchitecture \
   --predicate-type https://cyclonedx.org/bom
 ```
 

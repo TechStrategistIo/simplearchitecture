@@ -29,7 +29,7 @@ services:
 
   app:
     # A version, never latest (there is none): upgrade by changing SIMPLEARCHITECTURE_VERSION.
-    image: ghcr.io/johannsmit/simplearchitecture:${SIMPLEARCHITECTURE_VERSION:?Set SIMPLEARCHITECTURE_VERSION in .env}
+    image: ghcr.io/TechStrategistIo/simplearchitecture:${SIMPLEARCHITECTURE_VERSION:?Set SIMPLEARCHITECTURE_VERSION in .env}
     restart: unless-stopped
     depends_on:
       db:
