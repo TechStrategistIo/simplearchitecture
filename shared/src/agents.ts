@@ -12,8 +12,6 @@ export interface AgentRequest {
   redirectHost: string;
   /** The browser goes back to an app on this computer (a loopback address). */
   loopback: boolean;
-  /** When the connection would end if allowed now. */
-  connectionEndsAt: string;
 }
 
 /** Body of `POST /api/agents/requests/:id`: the user's decision. */
@@ -35,7 +33,12 @@ export interface ConnectedApp {
   connectedAt: string;
   /** Null when it hasn't been used yet. */
   lastUsedAt: string | null;
-  expiresAt: string;
+  /** When the user's roles were last read from the sign-in provider. Null: an older connection. */
+  rolesCheckedAt: string | null;
+  /** When it ends unless the agent uses it before (each use moves it). Null: an older connection. */
+  idleEndsAt: string | null;
+  /** The fixed end of an older connection (made before the roles were checked again), or null. */
+  expiresAt: string | null;
 }
 
 /** Response body of `GET /api/agents`: the user's own connections, newest first. */

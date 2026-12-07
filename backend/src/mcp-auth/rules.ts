@@ -1,11 +1,32 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
-/** How long things last. A connection's end is fixed at sign-in: refreshing never moves it. */
+/** How long things last. */
 export const codeLifetimeMs = 60 * 1000;
 /** An authorize request waits this long for the user to sign in and decide. */
 export const heldRequestLifetimeMs = 10 * 60 * 1000;
 export const accessTokenLifetimeMs = 60 * 60 * 1000;
+/**
+ * A connection ends when it hasn't refreshed its tokens for this long. Each refresh moves the end.
+ * An agent in use refreshes every hour.
+ */
+export const connectionIdleLifetimeMs = 30 * 24 * 60 * 60 * 1000;
+/**
+ * The fixed end of a connection made without a token from the sign-in provider: those made before
+ * the roles were checked again, from a code issued before then. Refreshing never moves it.
+ */
 export const connectionLifetimeMs = 7 * 24 * 60 * 60 * 1000;
+/** The user's roles are read again from the sign-in provider when this much older. */
+export const roleCheckIntervalMs = 5 * 60 * 1000;
+/**
+ * While the provider can't be reached, the roles last read stand for this long after that read;
+ * after it, the agent's calls are refused (503) until the provider answers again.
+ */
+export const maxRoleStalenessMs = 60 * 60 * 1000;
+/**
+ * A check in progress holds the connection this long, for every instance of the app: longer than
+ * a call to the provider can take. After a failed check, the next one waits for it to pass.
+ */
+export const roleCheckLeaseMs = 60 * 1000;
 /** A registered client that has no connection and hasn't been used for this long is removed. */
 export const unusedClientLifetimeMs = 30 * 24 * 60 * 60 * 1000;
 /**

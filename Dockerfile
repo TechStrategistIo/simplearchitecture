@@ -3,11 +3,11 @@
 # Every setting comes from environment variables; nothing secret is in here.
 
 # Node 26 LTS on Alpine, pinned by tag and by digest (the multi-platform index), so Dependabot
-# updates both together (checked 2026-11-01). Named twice: the build stage runs on the build
+# updates both together (checked 2026-12-07). Named twice: the build stage runs on the build
 # machine's own platform, the rest on the target's (linux/amd64 or linux/arm64). Keep both lines
 # in step.
-FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS base
-FROM --platform=$BUILDPLATFORM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build-base
+FROM node:26.14.0-alpine3.25@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS base
+FROM --platform=$BUILDPLATFORM node:26.14.0-alpine3.25@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS build-base
 
 # --- Build: all dependencies, then shared/, backend/ and frontend/. Its output is JavaScript and
 #     static files, the same on every platform, so it isn't emulated ---

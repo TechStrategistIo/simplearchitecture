@@ -18,7 +18,11 @@ export const dateFormat = new Intl.DateTimeFormat(undefined, {
 
 type Load = { status: 'loading' } | { status: 'ready'; apps: ConnectedApp[] } | { status: 'error' };
 
-/** The facts on a row: where it goes back to, and its dates. */
+/**
+ * The facts on a row: where it goes back to, and its dates. A connection ends when unused for 30
+ * days (or when the user's access changes); one made before the roles were checked again has a
+ * fixed end instead.
+ */
 export function AppFacts({ app }: { app: ConnectedApp }) {
   return (
     <>
@@ -39,7 +43,23 @@ export function AppFacts({ app }: { app: ConnectedApp }) {
             : `Last used ${dateFormat.format(new Date(app.lastUsedAt))}`}
         </span>
       </p>
-      <p>Ends {dateFormat.format(new Date(app.expiresAt))}</p>
+      {app.expiresAt !== null ? (
+        <p>Ends {dateFormat.format(new Date(app.expiresAt))}</p>
+      ) : (
+        <p>
+          <span>
+            {app.rolesCheckedAt === null
+              ? 'Last checked: not yet'
+              : `Last checked ${dateFormat.format(new Date(app.rolesCheckedAt))}`}
+          </span>
+          {app.idleEndsAt !== null && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <span>Ends if unused after {dateFormat.format(new Date(app.idleEndsAt))}</span>
+            </>
+          )}
+        </p>
+      )}
     </>
   );
 }
@@ -170,7 +190,8 @@ export function ConnectedAppsPage() {
               {me.spaces.includes('modelling')
                 ? 'These AI agents can read the models you can see in Viewing, and add and change elements and relationships as you. '
                 : 'These AI agents can read the models you can see in Viewing. '}
-              Signing out of this browser doesn&apos;t disconnect them.
+              Signing out of this browser doesn&apos;t disconnect them. A connection ends when it is
+              unused for 30 days or your access changes.
             </p>
           </div>
         </div>

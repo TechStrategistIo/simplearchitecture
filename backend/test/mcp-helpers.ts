@@ -69,8 +69,33 @@ export function heldId(location: string): string | undefined {
 }
 
 /**
- * The authorize step for a signed-in browser, then the consent page's decision: the address the
- * agent is sent back to.
+ * After Allow: the browser's round trip through the sign-in provider (the mock signs in at once),
+ * back to /auth/callback with the login-state cookie the decision set. The address the app sends
+ * the browser on to: the agent's, with a code or an error.
+ */
+export async function throughProvider(
+  app: FastifyInstance,
+  decided: LightMyRequestResponse,
+  tamper?: (callback: URL) => void,
+): Promise<string> {
+  const providerUrl = decided.json<{ location: string }>().location;
+  const login = decided.cookies.find((c) => c.name.endsWith('sa_login'));
+  if (login === undefined) throw new Error('no login-state cookie after Allow');
+  const atProvider = await fetch(providerUrl, { redirect: 'manual' });
+  const callback = new URL(atProvider.headers.get('location') ?? '');
+  tamper?.(callback);
+  const back = await app.inject({
+    method: 'GET',
+    url: `${callback.pathname}${callback.search}`,
+    headers: { cookie: `${login.name}=${login.value}` },
+  });
+  expect(back.statusCode, back.body).toBe(302);
+  return back.headers.location as string;
+}
+
+/**
+ * The authorize step for a signed-in browser, then the consent page's decision (and, after Allow,
+ * the round trip through the provider): the address the agent is sent back to.
  */
 export async function authorize(
   app: FastifyInstance,
@@ -86,7 +111,8 @@ export async function authorize(
   if (id === undefined) return new URL(location, webOrigin);
   const decided = await decide(app, cookie, id, allow);
   expect(decided.statusCode, decided.body).toBe(200);
-  return new URL(decided.json<{ location: string }>().location);
+  if (!allow) return new URL(decided.json<{ location: string }>().location);
+  return new URL(await throughProvider(app, decided));
 }
 
 export function form(

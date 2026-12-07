@@ -10,7 +10,7 @@ import Fastify, {
 import helmet from 'helmet';
 import type { AboutResponse } from '@simplearchitecture/shared';
 import { AboutService, loadAbout } from './about/about-service.js';
-import { registerAuth } from './auth/auth.js';
+import { providerRoles, registerAuth } from './auth/auth.js';
 import { OidcClient } from './auth/oidc.js';
 import { PostgresSessionStore } from './auth/postgres-sessions.js';
 import { defaultSessionTimeouts, type SessionTimeouts } from './auth/sessions.js';
@@ -297,14 +297,6 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     });
   }
 
-  // AI agents (MCP) connect through the app's own OAuth server.
-  const oauth = new OAuthService({ db, webOrigin: config.WEB_ORIGIN, now, log: app.log });
-  oauth.startSweeping();
-  app.addHook('onClose', () => {
-    oauth.close();
-  });
-
-  // 3. Auth: sessions, the CSRF check and the access guard on every route, and /auth/*.
   const oidc = new OidcClient({
     issuer: options.oidcIssuer ?? config.OIDC_ISSUER,
     clientId: config.OIDC_CLIENT_ID,
@@ -312,16 +304,34 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     redirectUri: config.AUTH_REDIRECT_URI,
     allowInsecureRequests: options.allowInsecureOidcRequests ?? false,
   });
+
+  // AI agents (MCP) connect through the app's own OAuth server. The user's roles are read again
+  // from the sign-in provider while an agent is connected.
+  const oauth = new OAuthService({
+    db,
+    webOrigin: config.WEB_ORIGIN,
+    now,
+    log: app.log,
+    sessionSecret: config.SESSION_SECRET,
+    provider: providerRoles(oidc, config),
+  });
+  oauth.startSweeping();
+  app.addHook('onClose', () => {
+    oauth.close();
+  });
+
+  // 3. Auth: sessions, the CSRF check and the access guard on every route, and /auth/*.
   const timeouts = options.sessionTimeouts ?? defaultSessionTimeouts;
   const sessions = new PostgresSessionStore(db, { timeouts, now, log: app.log });
   sessions.startSweeping();
   app.addHook('onClose', () => sessions.close());
-  await registerAuth(app, {
+  const { startAgentSignIn } = await registerAuth(app, {
     config,
     oidc,
     sessions,
     now,
     mcpGuard: mcpTokenGuard(oauth, now),
+    oauth,
   });
 
   // 4. Routes. Each declares its access rule (see auth/access.ts).
@@ -361,7 +371,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
       now,
     }),
   );
-  await app.register(agentRoutes(oauth));
+  await app.register(agentRoutes(oauth, startAgentSignIn));
   await app.register(
     mcpRoutes({
       service: new McpReadService(modelStore, properties, views),

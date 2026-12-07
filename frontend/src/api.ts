@@ -999,7 +999,11 @@ function isConnectedApp(value: unknown): value is ConnectedApp {
     typeof value.loopback === 'boolean' &&
     isString(value.connectedAt) &&
     isTextOrNull(value.lastUsedAt) &&
-    isString(value.expiresAt)
+    isTextOrNull(value.rolesCheckedAt) &&
+    isTextOrNull(value.idleEndsAt) &&
+    isTextOrNull(value.expiresAt) &&
+    // One end or the other: a fixed end (an older connection) or an idle end.
+    (value.expiresAt !== null || value.idleEndsAt !== null)
   );
 }
 
@@ -1012,8 +1016,7 @@ export async function getAgentRequest(id: string, signal?: AbortSignal): Promise
     !isObject(body) ||
     !isTextOrNull(body.clientName) ||
     !isString(body.redirectHost) ||
-    typeof body.loopback !== 'boolean' ||
-    !isString(body.connectionEndsAt)
+    typeof body.loopback !== 'boolean'
   ) {
     throw new ApiRequestError(200, 'The server sent an unexpected request.');
   }

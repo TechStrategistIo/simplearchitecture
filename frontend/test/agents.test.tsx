@@ -28,7 +28,6 @@ const hosted: AgentRequest = {
   clientName: 'Made-up agent',
   redirectHost: 'agent.example.test',
   loopback: false,
-  connectionEndsAt: '2026-11-10T14:05:00.000Z',
 };
 const consentUrl = `/agents/connect?request=${requestId}`;
 const returnTo = 'https://agent.example.test/oauth/callback?code=sa_ac_made-up&state=s';
@@ -81,6 +80,18 @@ describe('the consent page', () => {
     expect(screen.getByRole('main').textContent).toContain('Connected apps');
     expect(screen.getByRole('main').textContent).toContain(`signed in as ${viewer.name}`);
     await expectNoSeriousAxeViolations();
+  });
+
+  it('says how long the connection lasts, with no date', async () => {
+    stubApi(viewer, consentApi(hosted));
+    renderAt(consentUrl);
+    await screen.findByRole('heading', { name: 'Connect an AI agent?', level: 1 });
+    const text = screen.getByRole('main').textContent;
+    expect(text).toContain(
+      'It stays connected until you disconnect it, it is unused for 30 days, or your access changes. You can disconnect it in Connected apps, in your account menu.',
+    );
+    expect(text).not.toContain('7 days');
+    expect(text).not.toContain('Invalid Date');
   });
 
   it('ignores Allow for the first second, then allows and leaves for the agent', async () => {
@@ -247,7 +258,9 @@ const apps: ConnectedApp[] = [
     loopback: false,
     connectedAt: '2026-11-03T14:05:00.000Z',
     lastUsedAt: '2026-11-03T16:40:00.000Z',
-    expiresAt: '2026-11-10T14:05:00.000Z',
+    rolesCheckedAt: '2026-11-03T16:38:00.000Z',
+    idleEndsAt: '2026-12-03T16:40:00.000Z',
+    expiresAt: null,
   },
   {
     id: '22222222-2222-4222-8222-222222222222',
@@ -256,9 +269,18 @@ const apps: ConnectedApp[] = [
     loopback: true,
     connectedAt: '2026-11-02T09:12:00.000Z',
     lastUsedAt: null,
+    // Made before the roles were checked again: a fixed end.
+    rolesCheckedAt: null,
+    idleEndsAt: null,
     expiresAt: '2026-11-09T09:12:00.000Z',
   },
 ];
+
+/** The third line of a row: the line after the one with "Connected". */
+function endLine(row: HTMLElement | undefined): string {
+  const lines = [...(row?.querySelectorAll('p') ?? [])].map((p) => p.textContent);
+  return lines[lines.findIndex((line) => line.startsWith('Connected')) + 1] ?? '';
+}
 
 function appsApi(
   list: ConnectedApp[],
@@ -294,6 +316,40 @@ describe('Connected apps', () => {
     expect(rows[1]?.textContent).toContain('Not used yet');
     expect(rows[1]?.textContent).toContain('Ends');
     await expectNoSeriousAxeViolations();
+  });
+
+  it('says when the access was last checked and when an unused connection ends', async () => {
+    const neverChecked: ConnectedApp = {
+      ...(apps[0] as ConnectedApp),
+      id: '44444444-4444-4444-8444-444444444444',
+      rolesCheckedAt: null,
+    };
+    stubApi(viewer, appsApi([...apps, neverChecked]));
+    renderAt('/agents');
+    expect(
+      (await screen.findByRole('heading', { name: 'Connected apps', level: 1 })).textContent,
+    ).toBe('Connected apps');
+    expect(screen.getByRole('main').textContent).toContain(
+      "Signing out of this browser doesn't disconnect them. A connection ends when it is unused for 30 days or your access changes.",
+    );
+    const rows = within(
+      await screen.findByRole('list', { name: 'Your connected apps' }),
+    ).getAllByRole('listitem');
+    const format = (iso: string) =>
+      new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+        new Date(iso),
+      );
+    // A new connection.
+    expect(endLine(rows[0])).toBe(
+      `Last checked ${format('2026-11-03T16:38:00.000Z')} · Ends if unused after ${format('2026-12-03T16:40:00.000Z')}`,
+    );
+    // An older connection: its fixed end, and no Last checked.
+    expect(endLine(rows[1])).toBe(`Ends ${format('2026-11-09T09:12:00.000Z')}`);
+    // A new connection whose access hasn't been checked yet.
+    expect(endLine(rows[2])).toBe(
+      `Last checked: not yet · Ends if unused after ${format('2026-12-03T16:40:00.000Z')}`,
+    );
+    expect(screen.getByRole('main').textContent).not.toContain('Invalid Date');
   });
 
   it('tells a Modeller their agents can also add and change elements and relationships', async () => {
@@ -411,6 +467,22 @@ describe('Admin → Connected apps', () => {
       'DELETE /api/admin/agents/33333333-3333-4333-8333-333333333333',
     );
     await expectNoSeriousAxeViolations();
+  });
+
+  it('shows the same last-checked and end lines as the user’s own page', async () => {
+    stubApi(admin, adminApi(everyone));
+    renderAt('/admin/apps');
+    const groups = await screen.findAllByRole('region');
+    const rows = within(groups[0] as HTMLElement).getAllByRole('listitem');
+    const format = (iso: string) =>
+      new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+        new Date(iso),
+      );
+    expect(endLine(rows[0])).toBe(
+      `Last checked ${format('2026-11-03T16:38:00.000Z')} · Ends if unused after ${format('2026-12-03T16:40:00.000Z')}`,
+    );
+    expect(endLine(rows[1])).toBe(`Ends ${format('2026-11-09T09:12:00.000Z')}`);
+    expect(screen.getByRole('main').textContent).not.toContain('Invalid Date');
   });
 
   it('asks before disconnecting all of a user, saying how many', async () => {

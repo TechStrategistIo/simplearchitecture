@@ -6,15 +6,19 @@ import type {
   FastifyRequest,
   onRequestAsyncHookHandler,
 } from 'fastify';
+import { z } from 'zod';
 import type { Config } from '../config.js';
 import { escapeHtml } from '../html.js';
+import type { OAuthService, PendingConsent, RoleSource } from '../mcp-auth/oauth-service.js';
 import { rateLimit, RateLimiter, signInBusyPath, signInsPerMinute } from '../rate-limit.js';
 import { enforceAccessOnAllRoutes } from './access.js';
 import {
+  needsInteraction,
   OidcProviderRefused,
   type IdTokenClaims,
   type LoginChecks,
   type OidcClient,
+  type ProviderTokens,
 } from './oidc.js';
 import { safeReturnPath } from './return-to.js';
 import { Sealer } from './seal.js';
@@ -29,7 +33,19 @@ export interface AuthDependencies {
   now: () => number;
   /** Checks the access token on the MCP endpoint (see mcp-auth/). */
   mcpGuard: onRequestAsyncHookHandler;
+  /** Ends an AI agent's consent after its round trip through the provider (see mcp-auth/). */
+  oauth: OAuthService;
 }
+
+/**
+ * Prepares the browser's way through the provider for an AI agent the user has just allowed: the
+ * provider's address, and `commit`, which sets the sealed login state on the reply (only once the
+ * request is used up). Throws when the provider can't be reached.
+ */
+export type StartAgentSignIn = (
+  reply: FastifyReply,
+  pending: PendingConsent,
+) => Promise<{ location: string; commit: () => void }>;
 
 interface CookieNames {
   session: string;
@@ -56,7 +72,7 @@ export function roleClaimValues(config: Config): Record<Role, string> {
   };
 }
 
-function userFromClaims(
+export function userFromClaims(
   claims: IdTokenClaims,
   rolesClaim: string,
   roleValues: Record<Role, string>,
@@ -77,7 +93,44 @@ function userFromClaims(
   };
 }
 
-type LoginState = LoginChecks & { expiresAt: number; returnTo?: unknown };
+/** The user's roles as the provider says now, for an AI agent's connection (see mcp-auth/). */
+export function providerRoles(oidc: OidcClient, config: Config): RoleSource {
+  const roleValues = roleClaimValues(config);
+  return {
+    async refresh(refreshToken) {
+      const tokens = await oidc.refresh(refreshToken);
+      return {
+        user: userFromClaims(tokens.claims, config.OIDC_ROLES_CLAIM, roleValues),
+        refreshToken: tokens.refreshToken ?? refreshToken,
+      };
+    },
+  };
+}
+
+/** An allowed agent request on its way through the provider: what the login state carries. */
+const agentConsentSchema = z.object({
+  pending: z.object({
+    request: z
+      .object({
+        clientId: z.string(),
+        clientName: z.string(),
+        redirectUri: z.string(),
+        redirectHost: z.string(),
+        codeChallenge: z.string(),
+        // Left out of the cookie when the agent sent none.
+        state: z.string().optional(),
+        resource: z.string(),
+      })
+      .transform((request) => ({ ...request, state: request.state })),
+    userId: z.string(),
+  }),
+  /** Asked with prompt=none: a provider that needs the user is asked again, with its page. */
+  silent: z.boolean(),
+});
+
+type AgentConsent = z.infer<typeof agentConsentSchema>;
+
+type LoginState = LoginChecks & { expiresAt: number; returnTo?: unknown; agent?: unknown };
 
 function isLoginState(value: unknown): value is LoginState {
   if (typeof value !== 'object' || value === null) return false;
@@ -124,7 +177,10 @@ function leavingForEndSessionPage(endSession: URL): string {
  * Sign-in through the backend (OIDC authorization code flow with PKCE) and server-side sessions.
  * Registers on the root instance so its hooks apply to every route registered afterwards.
  */
-export async function registerAuth(app: FastifyInstance, deps: AuthDependencies): Promise<void> {
+export async function registerAuth(
+  app: FastifyInstance,
+  deps: AuthDependencies,
+): Promise<{ startAgentSignIn: StartAgentSignIn }> {
   const { config, oidc, sessions, now } = deps;
   const names = cookieNames(config.COOKIE_SECURE);
   const cookieOptions = {
@@ -168,6 +224,70 @@ export async function registerAuth(app: FastifyInstance, deps: AuthDependencies)
   };
 
   enforceAccessOnAllRoutes(app, config.WEB_ORIGIN, loadSession, deps.mcpGuard);
+
+  /**
+   * An AI agent's consent goes through the provider once more, asking for a refresh token
+   * (offline_access), so the user's roles can be read again while the agent is connected. The
+   * request rides in the sealed login-state cookie, as a sign-in's return path does, back to
+   * /auth/callback, the one address registered at the provider.
+   */
+  const startAgent = async (
+    reply: FastifyReply,
+    agent: AgentConsent,
+  ): Promise<{ location: string; commit: () => void }> => {
+    const start = await oidc.startLogin({ refreshScope: true, silent: agent.silent });
+    const sealed = loginSealer.seal(
+      { ...start.checks, expiresAt: now() + loginStateMaxAgeSeconds * 1000, agent },
+      names.login,
+    );
+    return {
+      location: start.url.href,
+      commit: () => {
+        reply.setCookie(names.login, sealed, {
+          ...cookieOptions,
+          maxAge: loginStateMaxAgeSeconds,
+        });
+      },
+    };
+  };
+
+  /** The callback of an agent's round trip: back to the agent, with a code or an error. */
+  const finishAgent = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    search: string,
+    state: LoginState,
+    agent: AgentConsent,
+  ): Promise<FastifyReply> => {
+    let tokens: ProviderTokens;
+    try {
+      tokens = await oidc.finishLogin(search, state);
+    } catch (error) {
+      if (agent.silent && needsInteraction(error)) {
+        // The provider needs the user (to sign in, or to agree to offline_access): ask again, with
+        // its page this time.
+        let again: Awaited<ReturnType<typeof startAgent>> | undefined;
+        try {
+          again = await startAgent(reply, { ...agent, silent: false });
+        } catch (restart) {
+          request.log.warn({ reason: describeError(restart) }, 'agent sign-in not restarted');
+        }
+        if (again !== undefined) {
+          again.commit();
+          return reply.redirect(again.location, 302);
+        }
+      } else {
+        request.log.warn({ reason: describeError(error) }, 'agent sign-in rejected');
+      }
+      return reply.redirect(await deps.oauth.finishConsent(agent.pending, undefined), 302);
+    }
+    const user = userFromClaims(tokens.claims, config.OIDC_ROLES_CLAIM, roleValues);
+    const location = await deps.oauth.finishConsent(agent.pending, {
+      user,
+      refreshToken: tokens.refreshToken,
+    });
+    return reply.redirect(location, 302);
+  };
 
   // Nothing user-specific may be cached: `no-store` on every /auth, /oauth and /mcp response and
   // every non-public /api response (including 401, 403 and 404), unless a route sets its own.
@@ -239,9 +359,18 @@ export async function registerAuth(app: FastifyInstance, deps: AuthDependencies)
 
         const queryStart = request.url.indexOf('?');
         const search = queryStart === -1 ? '' : request.url.slice(queryStart);
+        if (state.agent !== undefined) {
+          const agent = agentConsentSchema.safeParse(state.agent);
+          if (!agent.success) {
+            request.log.warn('agent sign-in rejected: login state not valid');
+            return reply.redirect(signInFailed, 302);
+          }
+          // The browser session is left as it is: this sign-in is for the agent only.
+          return finishAgent(request, reply, search, state, agent.data);
+        }
         let claims: IdTokenClaims;
         try {
-          claims = await oidc.finishLogin(search, state);
+          ({ claims } = await oidc.finishLogin(search, state));
         } catch (error) {
           request.log.warn({ reason: describeError(error) }, 'sign-in rejected');
           return reply.redirect(signInFailed, 302);
@@ -279,4 +408,8 @@ export async function registerAuth(app: FastifyInstance, deps: AuthDependencies)
       return reply.type('text/html; charset=utf-8').send(leavingForEndSessionPage(endSession));
     });
   });
+
+  return {
+    startAgentSignIn: (reply, pending) => startAgent(reply, { pending, silent: true }),
+  };
 }

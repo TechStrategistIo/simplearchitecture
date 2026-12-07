@@ -3,7 +3,7 @@ import type { Db, Queryable } from '../db/db.js';
 import { endedTokenMemoryMs, neverUsedClientLifetimeMs, unusedClientLifetimeMs } from './rules.js';
 
 /**
- * The OAuth server's tables (migration 008), and nothing else: the rules are in oauth-service.ts.
+ * The OAuth server's tables (migrations 008 and 023), and nothing else: the rules are in oauth-service.ts.
  * Codes and tokens arrive here already hashed. Every query is parameterised.
  */
 
@@ -33,6 +33,8 @@ export interface StoredCode {
   userName: string;
   roles: Role[];
   expiresAt: number;
+  /** The sign-in provider's refresh token, sealed for this code. Null: none (an older code). */
+  idpRefreshSealed: string | null;
 }
 
 /** A live connection, as an access token or a refresh shows it. */
@@ -42,9 +44,27 @@ export interface StoredConnection {
   userId: string;
   /** The display name at sign-in: the actor of the changes an agent makes for the user. */
   userName: string;
+  /** As last read from the sign-in provider (or at sign-in, for an older connection). */
   roles: Role[];
   resource: string;
+  /** When it ends unless used again: the earlier of its fixed end and its idle end. */
   expiresAt: number;
+  /** The provider's refresh token, sealed for this connection. Null: an older connection. */
+  idpRefreshSealed: string | null;
+  /** When the roles were last read from the provider. Null: an older connection. */
+  rolesCheckedAt: number | null;
+}
+
+/** What a new connection starts with (see OAuthStore.exchangeCode). */
+export interface NewConnection {
+  id: string;
+  /** A fixed end (an older code, with no provider token), or null. */
+  fixedEndsAt: number | null;
+  /** The end unless it is refreshed before, or null (an older code). */
+  idleEndsAt: number | null;
+  idpRefreshSealed: string | null;
+  rolesCheckedAt: number | null;
+  hashes: IssuedHashes;
 }
 
 /** A connection, for the Connected apps pages (the user's own, and Admin's). */
@@ -57,7 +77,12 @@ export interface ConnectionListing {
   redirectUri: string;
   connectedAt: number;
   lastUsedAt: number | null;
-  expiresAt: number;
+  /** The fixed end of an older connection; null for one that ends when unused. */
+  fixedEndsAt: number | null;
+  /** When it ends unless used before; null for an older connection. */
+  idleEndsAt: number | null;
+  /** When the roles were last read from the sign-in provider; null for an older connection. */
+  rolesCheckedAt: number | null;
 }
 
 /** What an Admin disconnects: one connection, all of one user's, or all. */
@@ -110,8 +135,17 @@ interface ConnectionRow {
   user_name: string;
   user_roles: unknown;
   resource: string;
-  expires_at: Date;
+  ends_at: Date;
+  idp_refresh_sealed: string | null;
+  roles_checked_at: Date | null;
 }
+
+/** A connection's columns as ConnectionRow names them, from `mcp_connections c`. */
+const connectionColumns = `c.id, c.client_id, c.user_id, c.user_name, c.user_roles, c.resource,
+  least(c.expires_at, c.idle_expires_at) as ends_at, c.idp_refresh_sealed, c.roles_checked_at`;
+
+/** A connection's end: the earlier of the fixed and the idle end (least ignores a null). */
+const endsAt = 'least(expires_at, idle_expires_at)';
 
 function connectionOf(row: ConnectionRow): StoredConnection {
   return {
@@ -121,7 +155,9 @@ function connectionOf(row: ConnectionRow): StoredConnection {
     userName: row.user_name,
     roles: rolesOf(row.user_roles),
     resource: row.resource,
-    expiresAt: row.expires_at.getTime(),
+    expiresAt: row.ends_at.getTime(),
+    idpRefreshSealed: row.idp_refresh_sealed,
+    rolesCheckedAt: row.roles_checked_at?.getTime() ?? null,
   };
 }
 
@@ -260,8 +296,8 @@ export class OAuthStore {
   async insertCode(hash: string, code: StoredCode, at: number): Promise<void> {
     await this.db.query(
       `insert into mcp_codes (hash, client_id, redirect_uri, code_challenge, resource, user_id,
-         user_name, user_roles, created_at, expires_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10)`,
+         user_name, user_roles, created_at, expires_at, idp_refresh_sealed)
+       values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10, $11)`,
       [
         hash,
         code.clientId,
@@ -273,21 +309,21 @@ export class OAuthStore {
         JSON.stringify(code.roles),
         new Date(at),
         new Date(code.expiresAt),
+        code.idpRefreshSealed,
       ],
     );
   }
 
   /**
    * Uses a code once, in one transaction: marks it used, asks `check` whether the request fits
-   * it (a reason to refuse, or undefined), and starts the connection with its tokens. The
-   * connection ends at `connection.expiresAt` at the latest. A code that was used before ends the
+   * it (a reason to refuse, or what the new connection starts with; `createdAt` is when the code
+   * was issued), and starts the connection with its tokens. A code that was used before ends the
    * connection it started.
    */
   async exchangeCode<R>(
     hash: string,
     at: number,
-    check: (code: StoredCode) => R | undefined,
-    connection: { id: string; expiresAt: number; hashes: IssuedHashes },
+    check: (code: StoredCode, createdAt: number) => { refused: R } | { start: NewConnection },
   ): Promise<CodeExchange<R>> {
     return this.db.transaction(async (tx) => {
       const [row] = await tx.query<{
@@ -298,11 +334,13 @@ export class OAuthStore {
         user_id: string;
         user_name: string;
         user_roles: unknown;
+        created_at: Date;
         expires_at: Date;
+        idp_refresh_sealed: string | null;
       }>(
         `update mcp_codes set used_at = $2 where hash = $1 and used_at is null
          returning client_id, redirect_uri, code_challenge, resource, user_id, user_name,
-           user_roles, expires_at`,
+           user_roles, created_at, expires_at, idp_refresh_sealed`,
         [hash, new Date(at)],
       );
       if (row === undefined) {
@@ -325,15 +363,20 @@ export class OAuthStore {
         userName: row.user_name,
         roles: rolesOf(row.user_roles),
         expiresAt: row.expires_at.getTime(),
+        idpRefreshSealed: row.idp_refresh_sealed,
       };
-      const reason = check(code);
-      if (reason !== undefined) return { kind: 'refused', reason };
+      const checked = check(code, row.created_at.getTime());
+      if ('refused' in checked) return { kind: 'refused', reason: checked.refused };
+      const connection = checked.start;
 
-      const ends = new Date(connection.expiresAt);
+      const ends = Math.min(connection.fixedEndsAt ?? Infinity, connection.idleEndsAt ?? Infinity);
+      if (!Number.isFinite(ends)) throw new Error('a connection needs an end');
+      const date = (value: number | null) => (value === null ? null : new Date(value));
       await tx.query(
         `insert into mcp_connections (id, client_id, user_id, user_name, user_roles, resource,
-           redirect_uri, created_at, expires_at)
-         values ($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9)`,
+           redirect_uri, created_at, expires_at, idle_expires_at, idp_refresh_sealed,
+           roles_checked_at)
+         values ($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9, $10, $11, $12)`,
         [
           connection.id,
           code.clientId,
@@ -343,10 +386,13 @@ export class OAuthStore {
           code.resource,
           code.redirectUri,
           new Date(at),
-          ends,
+          date(connection.fixedEndsAt),
+          date(connection.idleEndsAt),
+          connection.idpRefreshSealed,
+          date(connection.rolesCheckedAt),
         ],
       );
-      await insertTokens(tx, connection.id, connection.hashes, ends);
+      await insertTokens(tx, connection.id, connection.hashes, new Date(ends));
       await tx.query('update mcp_codes set connection_id = $2 where hash = $1', [
         hash,
         connection.id,
@@ -361,25 +407,29 @@ export class OAuthStore {
           userName: code.userName,
           roles: code.roles,
           resource: code.resource,
-          expiresAt: connection.expiresAt,
+          expiresAt: ends,
+          idpRefreshSealed: connection.idpRefreshSealed,
+          rolesCheckedAt: connection.rolesCheckedAt,
         },
       };
     });
   }
 
   /**
-   * Swaps a refresh token for new tokens, in one transaction. A token used before ends its
+   * Swaps a refresh token for new tokens, in one transaction, and moves the connection's idle end
+   * to `idleEndsAt` (an older connection keeps its fixed end). A token used before ends its
    * connection; one presented by another client is refused and stays as it was.
    */
   async rotateRefresh(
     hash: string,
     clientId: string,
     at: number,
+    idleEndsAt: number,
     issue: (connection: StoredConnection) => IssuedHashes,
   ): Promise<RefreshOutcome> {
     return this.db.transaction(async (tx) => {
       const [row] = await tx.query<ConnectionRow & { used_at: Date | null }>(
-        `select t.used_at, c.id, c.client_id, c.user_id, c.user_name, c.user_roles, c.resource, c.expires_at
+        `select t.used_at, ${connectionColumns}
          from mcp_tokens t join mcp_connections c on c.id = t.connection_id
          where t.hash = $1 and t.kind = 'refresh'
          for update of t`,
@@ -391,21 +441,23 @@ export class OAuthStore {
         await tx.query('delete from mcp_connections where id = $1', [row.id]);
         return { kind: 'reused', endedConnection: row.id };
       }
-      const connection = connectionOf(row);
-      if (connection.expiresAt <= at) return { kind: 'expired' };
+      if (connectionOf(row).expiresAt <= at) return { kind: 'expired' };
 
       await tx.query('update mcp_tokens set used_at = $2 where hash = $1', [hash, new Date(at)]);
-      await insertTokens(tx, connection.id, issue(connection), row.expires_at);
-      await tx.query('update mcp_connections set last_used_at = $2 where id = $1', [
-        connection.id,
-        new Date(at),
-      ]);
+      const [moved] = await tx.query<{ ends_at: Date }>(
+        `update mcp_connections set last_used_at = $2,
+           idle_expires_at = case when idle_expires_at is null then null else $3::timestamptz end
+         where id = $1 returning ${endsAt} as ends_at`,
+        [row.id, new Date(at), new Date(idleEndsAt)],
+      );
+      if (moved === undefined) throw new Error('connection gone during refresh');
+      const connection = connectionOf({ ...row, ends_at: moved.ends_at });
+      await insertTokens(tx, connection.id, issue(connection), moved.ends_at);
       await tx.query(usedClient, [clientId, new Date(at)]);
       return { kind: 'rotated', connection };
     });
   }
 
-  /** The live connection of a live access token, or undefined. */
   /**
    * The live connection an access token belongs to; `'ended'` for a token of ours that has expired
    * or whose connection has ended (both are kept a while, see endedTokenMemoryMs); undefined for
@@ -418,14 +470,13 @@ export class OAuthStore {
     const [row] = await this.db.query<
       ConnectionRow & { last_used_at: Date | null; token_expires_at: Date }
     >(
-      `select c.id, c.client_id, c.user_id, c.user_name, c.user_roles, c.resource, c.expires_at, c.last_used_at,
-         t.expires_at as token_expires_at
+      `select ${connectionColumns}, c.last_used_at, t.expires_at as token_expires_at
        from mcp_tokens t join mcp_connections c on c.id = t.connection_id
        where t.hash = $1 and t.kind = 'access'`,
       [hash],
     );
     if (row === undefined) return undefined;
-    if (row.token_expires_at.getTime() <= at || row.expires_at.getTime() <= at) return 'ended';
+    if (row.token_expires_at.getTime() <= at || row.ends_at.getTime() <= at) return 'ended';
     // "Last used" for the list of connected agents, to the minute: not a write on every call.
     if (row.last_used_at === null || row.last_used_at.getTime() <= at - 60_000) {
       await this.db.query('update mcp_connections set last_used_at = $2 where id = $1', [
@@ -450,6 +501,79 @@ export class OAuthStore {
     return row === undefined ? undefined : { id: row.id, userId: row.user_id };
   }
 
+  /**
+   * Starts a check of a connection's roles, unless one is in progress (on any instance) or the
+   * roles were read since `checkedAt`: holds the connection until `leaseUntil`. The provider's
+   * refresh token as it is now, or undefined when the check is not this caller's to make.
+   */
+  async claimRoleCheck(
+    connectionId: string,
+    checkedAt: number,
+    at: number,
+    leaseUntil: number,
+  ): Promise<string | undefined> {
+    const [row] = await this.db.query<{ idp_refresh_sealed: string | null }>(
+      `update mcp_connections set role_check_until = $4
+       where id = $1 and roles_checked_at = $2 and idp_refresh_sealed is not null
+         and (role_check_until is null or role_check_until <= $3)
+       returning idp_refresh_sealed`,
+      [connectionId, new Date(checkedAt), new Date(at), new Date(leaseUntil)],
+    );
+    return row?.idp_refresh_sealed ?? undefined;
+  }
+
+  /**
+   * Stores the outcome of a check this caller claimed: the roles, when they were read and the
+   * provider's next refresh token. Whether it was stored (false: the connection has ended).
+   */
+  async saveRoleCheck(
+    connectionId: string,
+    previousCheckedAt: number,
+    at: number,
+    roles: readonly Role[],
+    idpRefreshSealed: string,
+  ): Promise<boolean> {
+    const rows = await this.db.query<{ id: string }>(
+      `update mcp_connections
+       set user_roles = $4::text::jsonb, roles_checked_at = $3, idp_refresh_sealed = $5,
+         role_check_until = null
+       where id = $1 and roles_checked_at = $2
+       returning id`,
+      [
+        connectionId,
+        new Date(previousCheckedAt),
+        new Date(at),
+        JSON.stringify(roles),
+        idpRefreshSealed,
+      ],
+    );
+    return rows.length > 0;
+  }
+
+  /** A connection's roles as last read, or undefined when it has ended (or isn't there). */
+  async currentRoles(
+    connectionId: string,
+    at: number,
+  ): Promise<{ roles: Role[]; rolesCheckedAt: number | null } | undefined> {
+    const [row] = await this.db.query<{ user_roles: unknown; roles_checked_at: Date | null }>(
+      `select user_roles, roles_checked_at from mcp_connections
+       where id = $1 and ${endsAt} > $2`,
+      [connectionId, new Date(at)],
+    );
+    return row === undefined
+      ? undefined
+      : { roles: rolesOf(row.user_roles), rolesCheckedAt: row.roles_checked_at?.getTime() ?? null };
+  }
+
+  /** Ends a connection (its tokens go with it). Whether there was one. */
+  async endConnectionById(connectionId: string): Promise<boolean> {
+    const rows = await this.db.query<{ id: string }>(
+      'delete from mcp_connections where id = $1 returning id',
+      [connectionId],
+    );
+    return rows.length > 0;
+  }
+
   /** A user's live connections (or everyone's, without a user), newest first. */
   async listConnections(userId: string | undefined, at: number): Promise<ConnectionListing[]> {
     const rows = await this.db.query<{
@@ -460,12 +584,14 @@ export class OAuthStore {
       redirect_uri: string;
       created_at: Date;
       last_used_at: Date | null;
-      expires_at: Date;
+      expires_at: Date | null;
+      idle_expires_at: Date | null;
+      roles_checked_at: Date | null;
     }>(
       `select c.id, c.user_id, c.user_name, cl.name, c.redirect_uri, c.created_at,
-         c.last_used_at, c.expires_at
+         c.last_used_at, c.expires_at, c.idle_expires_at, c.roles_checked_at
        from mcp_connections c join mcp_clients cl on cl.id = c.client_id
-       where ($1::text is null or c.user_id = $1) and c.expires_at > $2
+       where ($1::text is null or c.user_id = $1) and least(c.expires_at, c.idle_expires_at) > $2
        order by c.created_at desc, c.id`,
       [userId ?? null, new Date(at)],
     );
@@ -477,14 +603,16 @@ export class OAuthStore {
       redirectUri: row.redirect_uri,
       connectedAt: row.created_at.getTime(),
       lastUsedAt: row.last_used_at?.getTime() ?? null,
-      expiresAt: row.expires_at.getTime(),
+      fixedEndsAt: row.expires_at?.getTime() ?? null,
+      idleEndsAt: row.idle_expires_at?.getTime() ?? null,
+      rolesCheckedAt: row.roles_checked_at?.getTime() ?? null,
     }));
   }
 
   /** Ends one of the user's live connections (its tokens go with it). Whether there was one. */
   async endConnection(userId: string, connectionId: string, at: number): Promise<boolean> {
     const rows = await this.db.query<{ id: string }>(
-      'delete from mcp_connections where id = $1 and user_id = $2 and expires_at > $3 returning id',
+      `delete from mcp_connections where id = $1 and user_id = $2 and ${endsAt} > $3 returning id`,
       [connectionId, userId, new Date(at)],
     );
     return rows.length > 0;
@@ -504,16 +632,16 @@ export class OAuthStore {
       const ended =
         scope.kind === 'one'
           ? await tx.query<{ id: string }>(
-              'delete from mcp_connections where id = $1 and expires_at > $2 returning id',
+              `delete from mcp_connections where id = $1 and ${endsAt} > $2 returning id`,
               [scope.connectionId, new Date(at)],
             )
           : scope.kind === 'user'
             ? await tx.query<{ id: string }>(
-                'delete from mcp_connections where user_id = $1 and expires_at > $2 returning id',
+                `delete from mcp_connections where user_id = $1 and ${endsAt} > $2 returning id`,
                 [scope.userId, new Date(at)],
               )
             : await tx.query<{ id: string }>(
-                'delete from mcp_connections where expires_at > $1 returning id',
+                `delete from mcp_connections where ${endsAt} > $1 returning id`,
                 [new Date(at)],
               );
       if (ended.length === 0) return 0;
@@ -534,7 +662,8 @@ export class OAuthStore {
 
   /**
    * Removes what is over: expired held requests, codes an hour after they expire (a used one is
-   * kept that long, so a second use is noticed), expired access tokens, ended connections with
+   * kept that long, so a second use is noticed), expired access tokens, connections past their
+   * fixed end or unused past their idle end, with
    * their tokens, clients that never got a token an hour after they registered, and other clients
    * with no connection that haven't been used for 30 days.
    */
@@ -552,7 +681,9 @@ export class OAuthStore {
         forgotten,
       ]);
       const connections = await tx.query<{ id: string }>(
-        'delete from mcp_connections where expires_at <= $1 returning id',
+        // Either end may be null; each has its own index.
+        `delete from mcp_connections where expires_at <= $1 or idle_expires_at <= $1
+         returning id`,
         [forgotten],
       );
       const clients = await tx.query<{ id: string }>(

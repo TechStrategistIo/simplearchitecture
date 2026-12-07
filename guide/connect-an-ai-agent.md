@@ -103,7 +103,15 @@ Each change goes through the same checks as Modelling: the same input limits, th
 
 ## How long it lasts
 
-A connection lasts **7 days from the moment you allowed it**. Then the agent asks you to sign in again. The agent keeps the roles you had when you allowed it: if your role is removed, the agent keeps its access until those 7 days are over, or until it is disconnected.
+A connection has no fixed end. It ends when:
+
+- you or an Admin **disconnect** it,
+- it is **unused for 30 days** (each time the agent renews its access, the 30 days start again), or
+- **your access changes** at your sign-in provider: the app checks your roles there again about every 5 minutes while the agent is used. If you no longer have a role, or the provider no longer accepts your sign-in, the connection ends. If your role changes, the agent gets the new role.
+
+When you click **Allow**, your browser goes through your sign-in provider once more, usually without a page of its own, so the app can check your roles later. If the provider can't be reached, the agent keeps the roles last checked for up to an hour, then waits until the provider answers again.
+
+**Connected apps** shows when your access was last checked and when the connection ends if it isn't used. Connections made before version 0.77.0 keep their fixed end date, shown as **Ends**, and keep the roles you had when you allowed them until then.
 
 **Signing out of the app in your browser doesn't disconnect your agents.**
 
@@ -127,7 +135,8 @@ Only the user's browser opens `/oauth/authorize` and the sign-in pages. If you d
 ## If something goes wrong
 
 - **"This request isn't valid"**: the request expired (after 10 minutes), was already used, came from an agent the app doesn't know, or wasn't one the app accepts. Connect again from the agent. If Claude Code keeps showing this page, choose **Clear authentication** for the server in `/mcp` (or run `claude mcp logout simplearchitecture`) and connect again.
-- **The agent says it can't change the model**: your role, when you allowed it, was Viewer. Ask for the Modeller role, then disconnect and connect again.
+- **The agent says it can't change the model**: your role is Viewer. The app checks your role again about every 5 minutes, so once you have the Modeller role, the agent can change the model within a few minutes, without connecting again. Some agents read the list of tools only when they connect: if yours doesn't offer the change tools then, disconnect and connect again. A connection made before version 0.77.0 keeps the role you had when you allowed it: connect again.
 - **"You can't connect an AI agent yet"**: you have no role in SimpleArchitecture. Ask an administrator for the Viewer role or higher.
-- **The agent says it isn't authorised or needs to sign in again**: the 7 days are over, or the connection was disconnected. Connect again.
+- **The agent says it isn't authorised or needs to sign in again**: the connection was unused for 30 days, your access changed, it was disconnected, or (for an older connection) its end date passed. Connect again.
+- **The agent says the service is unavailable**: the app can't reach your sign-in provider to check your access, and the last check is more than an hour old. Try again later.
 - **claude.ai says it couldn't reach the server, or the sign-in never starts**: Anthropic's servers can't reach the app. Check that the paths above are open to `160.79.104.0/21`.

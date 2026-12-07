@@ -6,6 +6,7 @@ import { DatabaseService } from '../src/db/service.js';
 import {
   accessTokenLifetimeMs,
   codeLifetimeMs,
+  connectionIdleLifetimeMs,
   connectionLifetimeMs,
   endedTokenMemoryMs,
   maxRegisteredClients,
@@ -36,11 +37,30 @@ import {
   newPkce,
   registerClient,
   resource,
+  throughProvider,
   type Tokens,
 } from './mcp-helpers.js';
 import { createTestDb, resetTestDb, testConnection, type TestDb } from './pglite.js';
 
 const silent = { info: () => undefined, warn: () => undefined, error: () => undefined };
+
+/**
+ * Turns the connections into ones made before the roles were checked again: no provider token,
+ * never checked, and the old fixed end 7 days after they were made.
+ */
+async function asOlderConnections(): Promise<void> {
+  await db.query(
+    `update mcp_connections set idp_refresh_sealed = null, roles_checked_at = null,
+       idle_expires_at = null, expires_at = created_at + interval '7 days'`,
+  );
+}
+/** For a service built on its own: these tests never reach the provider through it. */
+const serviceExtras = {
+  sessionSecret: 'test-session-secret-that-is-long-enough',
+  provider: {
+    refresh: () => Promise.reject(new Error('not reached in these tests')),
+  },
+};
 const user = { oid: 'made-up-agent-user', name: 'Made-up Architect' };
 
 let db: TestDb;
@@ -448,9 +468,8 @@ describe('GET /oauth/authorize', () => {
     const { callback, sessionCookie } = await signIn(target, { loginUrl: login });
     expect(callback.headers.location).toBe(`${webOrigin}${returnTo}`);
     const decided = await decide(target, sessionCookie, id ?? '', true);
-    expect(
-      new URL(decided.json<{ location: string }>().location).searchParams.get('code'),
-    ).not.toBeNull();
+    const back = new URL(await throughProvider(target, decided));
+    expect(back.searchParams.get('code')).not.toBeNull();
   });
 
   it('sends a signed-in browser straight to the consent page', async () => {
@@ -640,9 +659,44 @@ describe('POST /oauth/token: refreshing', () => {
     expect((await refresh(target, clientId, tokens.refresh_token)).statusCode).toBe(200);
   });
 
-  it('ends a connection 7 days after the sign-in, however often it refreshes', async () => {
+  it('moves the end of a connection 30 days on with each refresh, and ends it unused that long', async () => {
     const { target, cookie } = await signedIn();
     const { clientId, tokens } = await connect(target, cookie);
+    const ends = async () =>
+      (
+        await db.query<{ idle_expires_at: Date; expires_at: Date | null }>(
+          'select idle_expires_at, expires_at from mcp_connections',
+        )
+      )[0];
+    expect(await ends()).toEqual({
+      idle_expires_at: new Date(time + connectionIdleLifetimeMs),
+      expires_at: null,
+    });
+    // Used every 20 days: never ends.
+    let refreshToken = tokens.refresh_token;
+    for (let i = 0; i < 3; i++) {
+      time += 20 * 24 * 3_600_000;
+      const res = await refresh(target, clientId, refreshToken);
+      expect(res.statusCode).toBe(200);
+      expect(res.json<Tokens>().expires_in).toBe(accessTokenLifetimeMs / 1000);
+      refreshToken = res.json<Tokens>().refresh_token;
+      expect((await ends())?.idle_expires_at).toEqual(new Date(time + connectionIdleLifetimeMs));
+    }
+    // Then unused for 30 days: over, and removed by the sweep a day later.
+    time += connectionIdleLifetimeMs;
+    const over = await refresh(target, clientId, refreshToken);
+    expect(over.statusCode).toBe(400);
+    expect(over.json()).toMatchObject({ error: 'invalid_grant' });
+    const service = new OAuthService({ db, webOrigin, now, log: silent, ...serviceExtras });
+    expect(await service.listConnections(user.oid)).toEqual([]);
+    time += endedTokenMemoryMs;
+    expect((await service.sweep()).connections).toBe(1);
+  });
+
+  it('ends a connection made before the roles were checked 7 days after it was made, however often it refreshes', async () => {
+    const { target, cookie } = await signedIn();
+    const { clientId, tokens } = await connect(target, cookie);
+    await asOlderConnections();
     let refreshToken = tokens.refresh_token;
     // Just before the end, the access token lasts only until then.
     time += connectionLifetimeMs - 10 * 60_000;
@@ -747,7 +801,7 @@ describe('storage and logs', () => {
       headers: { cookie },
     });
     const { clientId: connected } = await connect(target, cookie);
-    const service = new OAuthService({ db, webOrigin, now, log: silent });
+    const service = new OAuthService({ db, webOrigin, now, log: silent, ...serviceExtras });
     const ids = async () =>
       (await db.query<{ id: string }>('select id from mcp_clients order by id')).map(
         (row) => row.id,
@@ -763,7 +817,7 @@ describe('storage and logs', () => {
   it('knows an expired access token as its own for a day after it ends, then forgets it', async () => {
     const { target, cookie } = await signedIn();
     const { tokens } = await connect(target, cookie);
-    const service = new OAuthService({ db, webOrigin, now, log: silent });
+    const service = new OAuthService({ db, webOrigin, now, log: silent, ...serviceExtras });
     const check = async () => (await service.checkAccessToken(tokens.access_token)).kind;
 
     expect(await check()).toBe('valid');
@@ -780,7 +834,8 @@ describe('storage and logs', () => {
   it("knows the last token of an ended connection as its own for a day, and can't disconnect it", async () => {
     const { target, cookie } = await signedIn();
     const { clientId, tokens } = await connect(target, cookie);
-    const service = new OAuthService({ db, webOrigin, now, log: silent });
+    const service = new OAuthService({ db, webOrigin, now, log: silent, ...serviceExtras });
+    await asOlderConnections();
     const [connection] = await db.query<{ id: string }>('select id from mcp_connections');
     // Refreshed half an hour before the connection ends: the new token ends with it.
     time += connectionLifetimeMs - 30 * 60_000;
@@ -804,9 +859,11 @@ describe('storage and logs', () => {
     const { target, cookie } = await signedIn();
     // Registered and connected in the same millisecond: it still counts as used.
     const { clientId } = await connect(target, cookie);
-    const service = new OAuthService({ db, webOrigin, now, log: silent });
+    const service = new OAuthService({ db, webOrigin, now, log: silent, ...serviceExtras });
     const count = async (table: string) =>
       (await db.query<{ count: number }>(`select count(*)::int as count from ${table}`))[0]?.count;
+    // A fixed end, so the connection ends before the client's 30 days are up.
+    await asOlderConnections();
 
     // An ended connection is kept a day, so its tokens are still known as the app's own.
     time += connectionLifetimeMs + endedTokenMemoryMs - 1;
@@ -873,11 +930,10 @@ describe('the consent page API', () => {
       clientName: 'Made-up hosted agent',
       redirectHost: 'agent.example.test',
       loopback: false,
-      connectionEndsAt: new Date(time + connectionLifetimeMs).toISOString(),
     });
     const decided = await decide(target, cookie, id, true);
     expect(decided.statusCode).toBe(200);
-    const back = new URL(decided.json<{ location: string }>().location);
+    const back = new URL(await throughProvider(target, decided));
     expect(`${back.origin}${back.pathname}`).toBe(hostedRedirect);
     expect(back.searchParams.get('code')).toMatch(/^sa_ac_/);
     expect(back.searchParams.get('state')).toBe('made-up-state');
@@ -999,7 +1055,12 @@ describe('Connected apps API', () => {
       loopback: true,
       connectedAt: '2026-11-03T10:01:00.000Z',
       lastUsedAt: '2026-11-03T10:03:00.000Z',
-      expiresAt: new Date(Date.parse('2026-11-03T10:01:00Z') + connectionLifetimeMs).toISOString(),
+      // Read from the provider when the user allowed it.
+      rolesCheckedAt: '2026-11-03T10:01:00.000Z',
+      idleEndsAt: new Date(
+        Date.parse('2026-11-03T10:01:00Z') + connectionIdleLifetimeMs,
+      ).toISOString(),
+      expiresAt: null,
     });
     expect(apps[1]).toMatchObject({ connectedAt: '2026-11-03T10:00:00.000Z', lastUsedAt: null });
     expect(first.clientId).not.toBe(second.clientId);

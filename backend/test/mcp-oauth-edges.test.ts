@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { OAuth2Server } from 'oauth2-mock-server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DatabaseService } from '../src/db/service.js';
-import { connectionLifetimeMs } from '../src/mcp-auth/rules.js';
+import { connectionIdleLifetimeMs } from '../src/mcp-auth/rules.js';
 import {
   buildTestApp,
   captureLogs,
@@ -172,8 +172,10 @@ describe('Admin → Connected apps counts', () => {
   it('ends, and counts, only the connections the page listed (not ones already over)', async () => {
     const { target, cookie } = await signedIn(['Admin']);
     await connect(target, cookie);
-    // That connection is over; the sweep has not run yet. A new one is live.
-    time += connectionLifetimeMs + 60_000;
+    // That connection is over (unused for 30 days); the sweep has not run yet. A new one is live.
+    await db.query('update mcp_connections set idle_expires_at = $1', [
+      new Date(time - connectionIdleLifetimeMs - 60_000),
+    ]);
     await connect(target, cookie);
     const call = (method: 'GET' | 'DELETE', url: string) =>
       target.inject({ method, url, headers: { cookie, origin: webOrigin } });
