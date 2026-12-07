@@ -20,8 +20,6 @@ export const allowGuardMs = 1000;
 /** After this long without leaving, the page says what to do. */
 const stuckMs = 5000;
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
-
 type State =
   | { kind: 'loading' }
   | { kind: 'invalid' }
@@ -263,9 +261,8 @@ export function ConsentPage() {
               )}
             </ul>
             <p>
-              It stays connected for 7 days, until{' '}
-              {dateFormat.format(new Date(state.request.connectionEndsAt))}. You can disconnect it
-              sooner in Connected apps, in your account menu.
+              It stays connected until you disconnect it, it is unused for 30 days, or your access
+              changes. You can disconnect it in Connected apps, in your account menu.
             </p>
             <p>
               You&apos;re signed in as {me.name}
