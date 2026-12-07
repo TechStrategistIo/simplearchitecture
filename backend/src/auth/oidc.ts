@@ -53,6 +53,15 @@ export class OidcGrantRefused extends Error {
   override name = 'OidcGrantRefused';
 }
 
+/**
+ * The provider answered a refresh token with no ID token, so the user's roles can't be read: a
+ * setting at the provider (it must return an ID token on refresh, with the roles claim), not an
+ * outage. The message holds no token.
+ */
+export class OidcNoIdTokenOnRefresh extends Error {
+  override name = 'OidcNoIdTokenOnRefresh';
+}
+
 /** The provider asks for the user (login, consent or a choice of account): no silent sign-in. */
 export function needsInteraction(error: unknown): boolean {
   return (
@@ -235,7 +244,9 @@ export class OidcClient {
       throw error;
     }
     const claims = tokens.claims();
-    if (!claims) throw new Error('the provider sent no ID token for the refresh token');
+    if (!claims) {
+      throw new OidcNoIdTokenOnRefresh('the provider sent no ID token for the refresh token');
+    }
     return { claims, refreshToken: tokens.refresh_token ?? refreshToken };
   }
 

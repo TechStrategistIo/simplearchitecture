@@ -225,6 +225,28 @@ describe('the consent asks the provider for a refresh token', () => {
     expect(second.searchParams.get('scope')).toContain('offline_access');
   });
 
+  it('sets the login state only for the decision that uses up the request', async () => {
+    const { target, cookie } = await signedIn();
+    const clientId = await registerClient(target);
+    const res = await target.inject({
+      method: 'GET',
+      url: authorizeUrl(clientId, newPkce()),
+      headers: { cookie },
+    });
+    const id = heldId(res.headers.location as string) ?? '';
+    // Two tabs press Allow at once: one wins.
+    const both = await Promise.all([
+      decide(target, cookie, id, true),
+      decide(target, cookie, id, true),
+    ]);
+    expect(both.map((r) => r.statusCode).sort()).toEqual([200, 404]);
+    for (const decided of both) {
+      const login = decided.cookies.find((c) => c.name.endsWith('sa_login'));
+      if (decided.statusCode === 200) expect(login).toBeDefined();
+      else expect(login).toBeUndefined();
+    }
+  });
+
   it('refuses when the provider signs in another user, or gives no refresh token', async () => {
     const { target, cookie } = await signedIn(['Viewer'], 'info');
     const logs = captureLogs(target);
@@ -349,6 +371,37 @@ describe('the roles are read again from the provider', () => {
     time += roleCheckLeaseMs;
     expect(await status(target, current.access_token)).toBe(200);
     expect((await connectionRow())?.roles_checked_at).toEqual(new Date(time));
+  });
+
+  it('names a provider that gives no ID token on refresh as a setting, and fails closed', async () => {
+    const { target, cookie } = await signedIn(['Viewer'], 'info');
+    const logs = captureLogs(target);
+    const { clientId, tokens } = await connect(target, cookie);
+    const checkedAt = (await connectionRow())?.roles_checked_at?.getTime() ?? 0;
+    onRefreshGrant((response) => {
+      delete response.body.id_token;
+    });
+    const errors = () =>
+      logs
+        .map((line) => JSON.parse(line) as { level: number; msg: string })
+        .filter((line) => line.level >= 50 && line.msg.includes('no ID token for a refresh token'));
+
+    // Within the hour, the roles last read stand; the log says what to fix.
+    time += roleCheckIntervalMs;
+    expect(await status(target, tokens.access_token)).toBe(200);
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0]?.msg).toContain('(configuration)');
+    expect(logs.join('\n')).not.toContain('the sign-in provider is unavailable');
+
+    // After it: refused, and the connection is kept for when the setting is fixed.
+    time = checkedAt + maxRoleStalenessMs;
+    const current = await refreshed(target, clientId, tokens);
+    expect(await status(target, current.access_token)).toBe(503);
+    expect(errors()).toHaveLength(2);
+    expect(await connectionRow()).toBeDefined();
+    idp.service.removeAllListeners('beforeResponse');
+    time += roleCheckLeaseMs;
+    expect(await status(target, current.access_token)).toBe(200);
   });
 
   it('makes one call to the provider for calls that arrive together', async () => {

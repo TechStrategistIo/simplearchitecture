@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { spacesForRoles, type Role } from '@simplearchitecture/shared';
 import { z } from 'zod';
 import type { McpAuth } from '../auth/access.js';
-import { OidcGrantRefused } from '../auth/oidc.js';
+import { OidcGrantRefused, OidcNoIdTokenOnRefresh } from '../auth/oidc.js';
 import type { Db } from '../db/db.js';
 import {
   adminActions,
@@ -499,10 +499,11 @@ export class OAuthService {
 
   /**
    * The user's decision on a held request, used once: where the browser goes next. Deny: back to
-   * the agent with `access_denied`. Allow: `confirm` starts the round trip through the sign-in
+   * the agent with `access_denied`. Allow: `confirm` prepares the round trip through the sign-in
    * provider that gets a refresh token for the connection, and gives the provider's address; the
-   * request is used up only when that has started, so a provider that can't be reached can be
-   * tried again (`confirm` throws). The round trip ends in finishConsent. A user whose roles don't
+   * request is used up only when that is ready, so a provider that can't be reached can be tried
+   * again (`confirm` throws). Its `commit` (the login-state cookie) runs only once this decision
+   * has used up the request: a decision that loses a race gets nothing. The round trip ends in finishConsent. A user whose roles don't
    * open Viewing can't allow: that is refused and the request stays, so they can still deny it.
    * Undefined when the id is unknown, used, expired or held by another user.
    */
@@ -510,7 +511,7 @@ export class OAuthService {
     id: string,
     user: ConsentingUser,
     allow: boolean,
-    confirm: (pending: PendingConsent) => Promise<string>,
+    confirm: (pending: PendingConsent) => Promise<{ location: string; commit: () => void }>,
   ): Promise<DecisionResult | undefined> {
     if (allow) {
       const held = await this.#held(id, user.id, false);
@@ -522,9 +523,10 @@ export class OAuthService {
         );
         return { kind: 'not-allowed' };
       }
-      const location = await confirm({ request: held, userId: user.id });
+      const started = await confirm({ request: held, userId: user.id });
       if ((await this.#held(id, user.id, true)) === undefined) return undefined;
-      return { kind: 'confirming', location };
+      started.commit();
+      return { kind: 'confirming', location: started.location };
     }
     const request = await this.#held(id, user.id, true);
     if (request === undefined) return undefined;
@@ -828,6 +830,22 @@ export class OAuthService {
         );
       }
       const fresh = at - previous < maxRoleStalenessMs;
+      if (error instanceof OidcNoIdTokenOnRefresh) {
+        // A setting at the provider, not an outage: always an error, named as such. It fails
+        // closed the same way (last read for up to an hour, then 503), and the connection is kept,
+        // so fixing the setting brings every agent back without connecting again.
+        this.#log.error(
+          {
+            connectionId: id,
+            reason: error.name,
+            rolesReadAt: new Date(previous).toISOString(),
+          },
+          fresh
+            ? 'mcp roles not checked: the sign-in provider returned no ID token for a refresh token (configuration); the last read stands'
+            : 'mcp calls refused: the sign-in provider returned no ID token for a refresh token (configuration) and the last read is too old',
+        );
+        return fresh ? { kind: 'roles', roles: connection.roles } : { kind: 'unavailable' };
+      }
       this.#log[fresh ? 'warn' : 'error'](
         {
           connectionId: id,

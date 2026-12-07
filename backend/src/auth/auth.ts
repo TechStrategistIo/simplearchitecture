@@ -38,11 +38,14 @@ export interface AuthDependencies {
 }
 
 /**
- * Sends the browser through the provider for an AI agent the user has just allowed: sets the
- * sealed login state on the reply and gives the provider's address. Throws when the provider
- * can't be reached.
+ * Prepares the browser's way through the provider for an AI agent the user has just allowed: the
+ * provider's address, and `commit`, which sets the sealed login state on the reply (only once the
+ * request is used up). Throws when the provider can't be reached.
  */
-export type StartAgentSignIn = (reply: FastifyReply, pending: PendingConsent) => Promise<string>;
+export type StartAgentSignIn = (
+  reply: FastifyReply,
+  pending: PendingConsent,
+) => Promise<{ location: string; commit: () => void }>;
 
 interface CookieNames {
   session: string;
@@ -228,14 +231,24 @@ export async function registerAuth(
    * request rides in the sealed login-state cookie, as a sign-in's return path does, back to
    * /auth/callback, the one address registered at the provider.
    */
-  const startAgent = async (reply: FastifyReply, agent: AgentConsent): Promise<string> => {
+  const startAgent = async (
+    reply: FastifyReply,
+    agent: AgentConsent,
+  ): Promise<{ location: string; commit: () => void }> => {
     const start = await oidc.startLogin({ refreshScope: true, silent: agent.silent });
     const sealed = loginSealer.seal(
       { ...start.checks, expiresAt: now() + loginStateMaxAgeSeconds * 1000, agent },
       names.login,
     );
-    reply.setCookie(names.login, sealed, { ...cookieOptions, maxAge: loginStateMaxAgeSeconds });
-    return start.url.href;
+    return {
+      location: start.url.href,
+      commit: () => {
+        reply.setCookie(names.login, sealed, {
+          ...cookieOptions,
+          maxAge: loginStateMaxAgeSeconds,
+        });
+      },
+    };
   };
 
   /** The callback of an agent's round trip: back to the agent, with a code or an error. */
@@ -253,13 +266,16 @@ export async function registerAuth(
       if (agent.silent && needsInteraction(error)) {
         // The provider needs the user (to sign in, or to agree to offline_access): ask again, with
         // its page this time.
-        let again: string | undefined;
+        let again: Awaited<ReturnType<typeof startAgent>> | undefined;
         try {
           again = await startAgent(reply, { ...agent, silent: false });
         } catch (restart) {
           request.log.warn({ reason: describeError(restart) }, 'agent sign-in not restarted');
         }
-        if (again !== undefined) return reply.redirect(again, 302);
+        if (again !== undefined) {
+          again.commit();
+          return reply.redirect(again.location, 302);
+        }
       } else {
         request.log.warn({ reason: describeError(error) }, 'agent sign-in rejected');
       }
