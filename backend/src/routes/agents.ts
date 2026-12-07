@@ -8,6 +8,7 @@ import type {
 } from '@simplearchitecture/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { StartAgentSignIn } from '../auth/auth.js';
 import { errorBody } from '../errors.js';
 import type { OAuthService } from '../mcp-auth/oauth-service.js';
 import type { ConnectionListing } from '../mcp-auth/oauth-store.js';
@@ -17,7 +18,8 @@ import { requireMediaType } from './body.js';
  * The web app's side of connecting AI agents: the consent page reads a held authorize request and
  * posts the user's decision; the Connected apps page lists the user's own connections and
  * disconnects one. Any signed-in user may call these (someone who lost their role can still
- * disconnect); only Viewer or higher can allow. The rules are in mcp-auth/oauth-service.ts.
+ * disconnect); only Viewer or higher can allow. Allow sends the browser through the sign-in
+ * provider once more (see auth/auth.ts). The rules are in mcp-auth/oauth-service.ts.
  */
 
 const signedIn = { access: 'authenticated' } as const;
@@ -46,13 +48,21 @@ function appOf(connection: ConnectionListing) {
     redirectHost: new URL(connection.redirectUri).host,
     loopback: isLoopback(connection.redirectUri),
     connectedAt: new Date(connection.connectedAt).toISOString(),
-    lastUsedAt:
-      connection.lastUsedAt === null ? null : new Date(connection.lastUsedAt).toISOString(),
-    expiresAt: new Date(connection.expiresAt).toISOString(),
+    lastUsedAt: isoOrNull(connection.lastUsedAt),
+    rolesCheckedAt: isoOrNull(connection.rolesCheckedAt),
+    idleEndsAt: isoOrNull(connection.idleEndsAt),
+    expiresAt: isoOrNull(connection.fixedEndsAt),
   };
 }
 
-export function agentRoutes(service: OAuthService): FastifyPluginAsync {
+function isoOrNull(time: number | null): string | null {
+  return time === null ? null : new Date(time).toISOString();
+}
+
+export function agentRoutes(
+  service: OAuthService,
+  startAgentSignIn: StartAgentSignIn,
+): FastifyPluginAsync {
   return async (app) => {
     app.get<{ Params: IdParams; Reply: AgentRequest | ApiError }>(
       '/api/agents/requests/:id',
@@ -64,7 +74,6 @@ export function agentRoutes(service: OAuthService): FastifyPluginAsync {
           clientName: held.clientName,
           redirectHost: held.redirectHost,
           loopback: held.loopback,
-          connectionEndsAt: new Date(held.connectionEndsAt).toISOString(),
         };
       },
     );
@@ -82,7 +91,33 @@ export function agentRoutes(service: OAuthService): FastifyPluginAsync {
           return reply.code(400).send(errorBody(400, 'Send {"allow": true} or {"allow": false}.'));
         }
         const user = userOf(request);
-        const result = await service.decide(request.params.id, user, decision.data.allow);
+        const provider = { failed: false };
+        let result: Awaited<ReturnType<OAuthService['decide']>>;
+        try {
+          result = await service.decide(
+            request.params.id,
+            user,
+            decision.data.allow,
+            async (pending) => {
+              try {
+                return await startAgentSignIn(reply, pending);
+              } catch (error) {
+                provider.failed = true;
+                throw error;
+              }
+            },
+          );
+        } catch (error) {
+          if (!provider.failed) throw error;
+          // The request stays: Allow can be tried again.
+          request.log.error(
+            {
+              reason: error instanceof Error ? { name: error.name, message: error.message } : null,
+            },
+            'agent sign-in unavailable',
+          );
+          return reply.code(502).send(errorBody(502, 'Sign-in is unavailable. Try again later.'));
+        }
         if (result === undefined) {
           return reply.code(404).send(errorBody(404, requestNotValidMessage));
         }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { spacesForRoles, type Role } from '@simplearchitecture/shared';
 import { z } from 'zod';
 import type { McpAuth } from '../auth/access.js';
+import { OidcGrantRefused } from '../auth/oidc.js';
 import type { Db } from '../db/db.js';
 import {
   adminActions,
@@ -9,11 +10,15 @@ import {
   type AdminScope,
   type ConnectionListing,
   type IssuedHashes,
+  type NewConnection,
   type StoredCode,
+  type StoredConnection,
 } from './oauth-store.js';
+import { ProviderTokenSealer } from './provider-token.js';
 import {
   accessTokenLifetimeMs,
   codeLifetimeMs,
+  connectionIdleLifetimeMs,
   connectionLifetimeMs,
   heldRequestLifetimeMs,
   hashSecret,
@@ -21,6 +26,7 @@ import {
   isSecretOf,
   maxClientNameLength,
   maxRedirectUris,
+  maxRoleStalenessMs,
   maxRegisteredClients,
   maxScopeLength,
   maxStateLength,
@@ -30,13 +36,18 @@ import {
   pkceMatches,
   redirectUriMatches,
   redirectUriProblem,
+  roleCheckIntervalMs,
+  roleCheckLeaseMs,
 } from './rules.js';
 
 /**
  * The app's own small OAuth 2.1 authorization server, for AI agents (MCP clients) only. Public
  * clients register themselves (RFC 7591), the user signs in with the app's usual sign-in and
- * allows the agent, and the agent gets short-lived tokens tied to that user and the roles they
- * had at sign-in. Everything is derived from the app's address: no settings of its own.
+ * allows the agent, and the agent gets short-lived tokens tied to that user. When the user allows
+ * it, the browser goes through the sign-in provider once more for a refresh token; with it, the
+ * user's roles are read from the provider again every few minutes while the agent is used, and the
+ * connection ends when they no longer open Viewing, or when it is unused for 30 days.
+ * Everything is derived from the app's address: no settings of its own.
  *
  * The rules live here, so the routes stay thin. Input is `unknown` (or loosely typed query and
  * form fields) and checked here.
@@ -45,6 +56,7 @@ import {
 export interface OAuthLog {
   info(details: object, message: string): void;
   warn(details: object, message: string): void;
+  error(details: object, message: string): void;
 }
 
 /** An OAuth error answer (RFC 6749 section 5.2, RFC 7591 section 3.2.2, RFC 8707). */
@@ -77,8 +89,29 @@ export interface HeldAuthorization {
   redirectHost: string;
   /** The browser goes back to this computer (a native client such as Claude Code). */
   loopback: boolean;
-  /** When the connection would end if allowed now (7 days, ms since 1970). */
-  connectionEndsAt: number;
+}
+
+/** An allowed request, on its way through the sign-in provider (see OAuthService.decide). */
+export interface PendingConsent {
+  request: AuthorizationRequest;
+  /** The user who allowed it: the provider must sign in the same user. */
+  userId: string;
+}
+
+/** A user as the sign-in provider's ID token names them. */
+export interface ProviderUser {
+  id: string;
+  name: string;
+  roles: readonly Role[];
+}
+
+/**
+ * The sign-in provider's side of a connection: a refresh token grant, giving the user from the new
+ * ID token and the next refresh token. Throws OidcGrantRefused when the provider refuses the
+ * token; any other error means the provider can't be used now.
+ */
+export interface RoleSource {
+  refresh(refreshToken: string): Promise<{ user: ProviderUser; refreshToken: string }>;
 }
 
 export type AuthorizationCheck =
@@ -92,8 +125,8 @@ export type AuthorizationCheck =
   | { kind: 'valid'; request: AuthorizationRequest };
 
 export type DecisionResult =
-  /** Back to the client with a code. */
-  | { kind: 'approved'; location: string }
+  /** On to the sign-in provider, for a refresh token: `location` is its address. */
+  | { kind: 'confirming'; location: string }
   /** The user said no: back to the client with `access_denied`. */
   | { kind: 'denied'; location: string }
   /** Allow from a user whose roles don't open Viewing: refused, and the request is kept. */
@@ -101,7 +134,14 @@ export type DecisionResult =
 
 /** What an access token sent to `/mcp` is: see OAuthService.checkAccessToken. */
 export type AccessTokenCheck =
-  { kind: 'valid'; auth: McpAuth } | { kind: 'ended' } | { kind: 'unknown' };
+  | { kind: 'valid'; auth: McpAuth }
+  | { kind: 'ended' }
+  | { kind: 'unknown' }
+  /** The roles are due a check, the provider can't be reached and the last read is too old. */
+  | { kind: 'unavailable' };
+
+/** The roles of a connection after a check, or why there are none. */
+type RoleCheck = { kind: 'roles'; roles: Role[] } | { kind: 'ended' } | { kind: 'unavailable' };
 
 export interface TokenResult {
   status: 200 | 400 | 401;
@@ -175,13 +215,27 @@ export class OAuthService {
   readonly #store: OAuthStore;
   readonly #now: () => number;
   readonly #log: OAuthLog;
+  readonly #sealer: ProviderTokenSealer;
+  readonly #provider: RoleSource;
+  /** The role check in progress for each connection, in this process: one at a time. */
+  readonly #checks = new Map<string, Promise<RoleCheck>>();
   #timer: NodeJS.Timeout | undefined;
 
-  constructor(options: { db: Db; webOrigin: string; now?: () => number; log: OAuthLog }) {
+  constructor(options: {
+    db: Db;
+    webOrigin: string;
+    now?: () => number;
+    log: OAuthLog;
+    /** SESSION_SECRET: the provider's refresh tokens are stored encrypted with a key from it. */
+    sessionSecret: string;
+    provider: RoleSource;
+  }) {
     this.#store = new OAuthStore(options.db);
     this.addresses = oauthAddresses(options.webOrigin);
     this.#now = options.now ?? Date.now;
     this.#log = options.log;
+    this.#sealer = new ProviderTokenSealer(options.sessionSecret);
+    this.#provider = options.provider;
   }
 
   /** RFC 8414 authorization server metadata. */
@@ -381,10 +435,15 @@ export class OAuthService {
   }
 
   /**
-   * The user allowed the agent: a code for it, bound to the client, the redirect URI and the PKCE
-   * challenge, valid for a minute. The caller has checked the user's roles.
+   * The user allowed the agent and the provider signed them in again: a code for it, bound to the
+   * client, the redirect URI and the PKCE challenge, valid for a minute, carrying the provider's
+   * refresh token (sealed for the code). The caller has checked the user's roles.
    */
-  async #approve(request: AuthorizationRequest, user: ConsentingUser): Promise<string> {
+  async #approve(
+    request: AuthorizationRequest,
+    user: ProviderUser,
+    refreshToken: string,
+  ): Promise<string> {
     const at = this.#now();
     const code = newSecret('code');
     const stored: StoredCode = {
@@ -396,6 +455,7 @@ export class OAuthService {
       userName: user.name,
       roles: [...user.roles],
       expiresAt: at + codeLifetimeMs,
+      idpRefreshSealed: this.#sealer.sealForCode(refreshToken, hashSecret(code)),
     };
     await this.#store.insertCode(hashSecret(code), stored, at);
     this.#log.info({ userId: user.id, clientId: request.clientId }, 'mcp agent allowed');
@@ -422,7 +482,7 @@ export class OAuthService {
 
   /**
    * What the consent page shows for a held request: who asks (as the agent says), where the
-   * browser goes back to, whether that is this computer, and when the connection would end.
+   * browser goes back to, and whether that is this computer.
    * The first user to open it holds it. Undefined when the id is unknown, used, expired or held
    * by another user.
    */
@@ -434,34 +494,84 @@ export class OAuthService {
       clientName: request.clientName === '' ? null : request.clientName,
       redirectHost: request.redirectHost,
       loopback: url.protocol === 'http:',
-      connectionEndsAt: this.#now() + connectionLifetimeMs,
     };
   }
 
   /**
-   * The user's decision on a held request, used once: where the browser goes next (back to the
-   * agent with a code, or with `access_denied`). A user whose roles don't open Viewing can't
-   * allow: that is refused and the request stays, so they can still deny it. Undefined when the
-   * id is unknown, used, expired or held by another user.
+   * The user's decision on a held request, used once: where the browser goes next. Deny: back to
+   * the agent with `access_denied`. Allow: `confirm` starts the round trip through the sign-in
+   * provider that gets a refresh token for the connection, and gives the provider's address; the
+   * request is used up only when that has started, so a provider that can't be reached can be
+   * tried again (`confirm` throws). The round trip ends in finishConsent. A user whose roles don't
+   * open Viewing can't allow: that is refused and the request stays, so they can still deny it.
+   * Undefined when the id is unknown, used, expired or held by another user.
    */
   async decide(
     id: string,
     user: ConsentingUser,
     allow: boolean,
+    confirm: (pending: PendingConsent) => Promise<string>,
   ): Promise<DecisionResult | undefined> {
-    if (allow && !spacesForRoles(user.roles).includes('viewing')) {
+    if (allow) {
       const held = await this.#held(id, user.id, false);
       if (held === undefined) return undefined;
-      this.#log.info({ userId: user.id, clientId: held.clientId }, 'mcp consent refused: no role');
-      return { kind: 'not-allowed' };
+      if (!spacesForRoles(user.roles).includes('viewing')) {
+        this.#log.info(
+          { userId: user.id, clientId: held.clientId },
+          'mcp consent refused: no role',
+        );
+        return { kind: 'not-allowed' };
+      }
+      const location = await confirm({ request: held, userId: user.id });
+      if ((await this.#held(id, user.id, true)) === undefined) return undefined;
+      return { kind: 'confirming', location };
     }
     const request = await this.#held(id, user.id, true);
     if (request === undefined) return undefined;
-    if (!allow) {
-      this.#log.info({ userId: user.id, clientId: request.clientId }, 'mcp agent denied');
-      return { kind: 'denied', location: this.deny(request) };
+    this.#log.info({ userId: user.id, clientId: request.clientId }, 'mcp agent denied');
+    return { kind: 'denied', location: this.deny(request) };
+  }
+
+  /**
+   * The end of an allowed request's round trip through the sign-in provider (`signedIn` is
+   * undefined when the provider didn't sign the user in): where the browser goes, back to the
+   * agent with a code, or with an error when the provider signed in someone else, the user's
+   * roles there no longer open Viewing, or the provider gave no refresh token.
+   */
+  async finishConsent(
+    pending: PendingConsent,
+    signedIn: { user: ProviderUser; refreshToken: string | undefined } | undefined,
+  ): Promise<string> {
+    const { request, userId } = pending;
+    const refuse = (error: string, description: string) =>
+      this.#back(request, { error, error_description: description });
+    if (signedIn === undefined) {
+      this.#log.info(
+        { userId, clientId: request.clientId },
+        'mcp consent: provider sign-in failed',
+      );
+      return refuse('access_denied', 'The sign-in for the agent did not finish.');
     }
-    return { kind: 'approved', location: await this.#approve(request, user) };
+    const { user, refreshToken } = signedIn;
+    if (user.id !== userId) {
+      this.#log.warn(
+        { userId, clientId: request.clientId },
+        'mcp consent refused: the provider signed in another user',
+      );
+      return refuse('access_denied', 'Another user signed in at the provider.');
+    }
+    if (!spacesForRoles(user.roles).includes('viewing')) {
+      this.#log.info({ userId, clientId: request.clientId }, 'mcp consent refused: no role');
+      return refuse('access_denied', 'The user has no role that allows this.');
+    }
+    if (refreshToken === undefined) {
+      this.#log.error(
+        { userId, clientId: request.clientId },
+        'mcp consent failed: the sign-in provider gave no refresh token (allow offline_access)',
+      );
+      return refuse('server_error', 'The sign-in provider gave no refresh token.');
+    }
+    return this.#approve(request, user, refreshToken);
   }
 
   /**
@@ -522,14 +632,16 @@ export class OAuthService {
         return bad(400, 'invalid_request', 'Send code, redirect_uri and code_verifier.');
       }
       if (!isSecretOf('code', code)) return bad(400, 'invalid_grant', 'The code is not valid.');
-      const connectionEnds = at + connectionLifetimeMs;
-      const hashes = issue(connectionEnds);
-      const outcome = await this.#store.exchangeCode(
-        hashSecret(code),
-        at,
-        (stored) => this.#codeProblem(stored, client.id, redirectUri, verifier, at),
-        { id: randomUUID(), expiresAt: connectionEnds, hashes },
-      );
+      const codeHash = hashSecret(code);
+      let hashes: IssuedHashes | undefined;
+      const outcome = await this.#store.exchangeCode(codeHash, at, (stored, createdAt) => {
+        const problem = this.#codeProblem(stored, client.id, redirectUri, verifier, at);
+        if (problem !== undefined) return { refused: problem };
+        const start = this.#newConnection(stored, codeHash, createdAt, at, issue);
+        if (start === undefined) return { refused: 'The code is not valid.' };
+        hashes = start.hashes;
+        return { start };
+      });
       switch (outcome.kind) {
         case 'unknown':
           return bad(400, 'invalid_grant', 'The code is not valid.');
@@ -543,6 +655,7 @@ export class OAuthService {
           this.#log.info({ clientId: client.id }, 'mcp code refused');
           return bad(400, 'invalid_grant', outcome.reason);
         case 'issued':
+          if (hashes === undefined) throw new Error('connection started without tokens');
           this.#log.info(
             {
               audit: 'mcp-connected',
@@ -565,6 +678,7 @@ export class OAuthService {
       hashSecret(refreshToken),
       client.id,
       at,
+      at + connectionIdleLifetimeMs,
       (c) => {
         hashes = issue(c.expiresAt);
         return hashes;
@@ -624,26 +738,190 @@ export class OAuthService {
   }
 
   /**
-   * Whom an access token is for (`valid`, with the roles of the sign-in); `ended` for one of ours
-   * that has expired, or whose connection has ended or is for another address; `unknown` for
-   * anything else, which the guard counts as a guess.
+   * Whom an access token is for (`valid`, with the user's roles); `ended` for one of ours that has
+   * expired, or whose connection has ended or is for another address; `unknown` for anything
+   * else, which the guard counts as a guess. Roles read from the sign-in provider more than
+   * roleCheckIntervalMs ago are read again first (see #checkRoles): the connection can end
+   * there, and `unavailable` means the provider can't be reached and the last read is too old.
    */
   async checkAccessToken(token: string): Promise<AccessTokenCheck> {
     if (!isSecretOf('access', token)) return { kind: 'unknown' };
-    const connection = await this.#store.findByAccessToken(hashSecret(token), this.#now());
+    const at = this.#now();
+    const connection = await this.#store.findByAccessToken(hashSecret(token), at);
     if (connection === undefined) return { kind: 'unknown' };
     if (connection === 'ended' || connection.resource !== this.addresses.resource) {
       return { kind: 'ended' };
+    }
+    let roles = connection.roles;
+    // An older connection (no provider token) keeps the roles of its sign-in until its fixed end.
+    if (
+      connection.rolesCheckedAt !== null &&
+      connection.idpRefreshSealed !== null &&
+      at - connection.rolesCheckedAt >= roleCheckIntervalMs
+    ) {
+      const check = await this.#rolesOnce(connection);
+      if (check.kind !== 'roles') return check;
+      roles = check.roles;
     }
     return {
       kind: 'valid',
       auth: {
         userId: connection.userId,
         userName: connection.userName,
-        roles: connection.roles,
+        roles,
         clientId: connection.clientId,
         connectionId: connection.id,
       },
+    };
+  }
+
+  /** One role check per connection at a time in this process: later calls wait for it. */
+  #rolesOnce(connection: StoredConnection): Promise<RoleCheck> {
+    const running = this.#checks.get(connection.id);
+    if (running !== undefined) return running;
+    const check = this.#checkRoles(connection).finally(() => {
+      this.#checks.delete(connection.id);
+    });
+    this.#checks.set(connection.id, check);
+    return check;
+  }
+
+  /**
+   * Reads the user's roles from the sign-in provider again, with the connection's refresh token.
+   * Another instance of the app may be checking the same connection: the database lets one check
+   * at a time use the token (the provider may rotate it), and the others use the roles last read.
+   * The roles may change (saved, and used from now on). The connection ends when they no longer
+   * open Viewing, when the provider refuses the token (revoked, or the user is gone) or when it
+   * names another user. When the provider can't be reached, the roles last read stand for up to
+   * maxRoleStalenessMs after that read; then the calls are refused until it answers.
+   */
+  async #checkRoles(connection: StoredConnection): Promise<RoleCheck> {
+    const at = this.#now();
+    const { id, userId, clientId } = connection;
+    const previous = connection.rolesCheckedAt ?? 0;
+    const sealed = await this.#store.claimRoleCheck(id, previous, at, at + roleCheckLeaseMs);
+    if (sealed === undefined) return this.#lastRead(id, at);
+
+    const end = async (audit: string, message: string, level: 'info' | 'warn' = 'info') => {
+      if (await this.#store.endConnectionById(id)) {
+        this.#log[level]({ audit, userId, clientId, connectionId: id }, message);
+      }
+      return { kind: 'ended' } as const;
+    };
+    const token = this.#sealer.openForConnection(sealed, id);
+    if (token === undefined) {
+      // Sealed with another SESSION_SECRET, or changed in the table: the roles can't be checked.
+      return end(
+        'mcp-ended-token-unreadable',
+        "mcp connection ended: its provider token can't be read",
+        'warn',
+      );
+    }
+    let result: Awaited<ReturnType<RoleSource['refresh']>>;
+    try {
+      result = await this.#provider.refresh(token);
+    } catch (error) {
+      if (error instanceof OidcGrantRefused) {
+        return end(
+          'mcp-ended-by-provider',
+          'mcp connection ended: the sign-in provider refused it',
+        );
+      }
+      const fresh = at - previous < maxRoleStalenessMs;
+      this.#log[fresh ? 'warn' : 'error'](
+        {
+          connectionId: id,
+          reason: error instanceof Error ? error.name : 'UnknownError',
+          rolesReadAt: new Date(previous).toISOString(),
+        },
+        fresh
+          ? 'mcp roles not checked: the sign-in provider is unavailable; the last read stands'
+          : 'mcp calls refused: the sign-in provider is unavailable and the last read is too old',
+      );
+      return fresh ? { kind: 'roles', roles: connection.roles } : { kind: 'unavailable' };
+    }
+    const { user } = result;
+    if (user.id !== userId) {
+      return end(
+        'mcp-ended-user-changed',
+        'mcp connection ended: the sign-in provider names another user',
+        'warn',
+      );
+    }
+    if (!spacesForRoles(user.roles).includes('viewing')) {
+      return end('mcp-ended-roles', 'mcp connection ended: the user no longer has a role');
+    }
+    const roles = [...user.roles];
+    const saved = await this.#store.saveRoleCheck(
+      id,
+      previous,
+      at,
+      roles,
+      this.#sealer.sealForConnection(result.refreshToken, id),
+    );
+    // Not saved: the connection ended (disconnected) while the provider answered.
+    if (!saved) return this.#lastRead(id, at);
+    if (roles.join() !== connection.roles.join()) {
+      this.#log.info(
+        { audit: 'mcp-roles-changed', userId, clientId, connectionId: id, roles },
+        'mcp connection roles changed at the sign-in provider',
+      );
+    }
+    return { kind: 'roles', roles };
+  }
+
+  /** The roles last read for a connection that this caller can't check now. */
+  async #lastRead(connectionId: string, at: number): Promise<RoleCheck> {
+    const current = await this.#store.currentRoles(connectionId, at);
+    if (current === undefined) return { kind: 'ended' };
+    const readAt = current.rolesCheckedAt ?? 0;
+    return at - readAt < maxRoleStalenessMs
+      ? { kind: 'roles', roles: current.roles }
+      : { kind: 'unavailable' };
+  }
+
+  /**
+   * What a connection from this code starts with: the provider's refresh token, sealed again for
+   * the connection, and an end 30 days on unless it is used. A code from before the roles were
+   * checked again has no token: its connection gets the old fixed end. Undefined when the
+   * code's token can't be opened.
+   */
+  #newConnection(
+    code: StoredCode,
+    codeHash: string,
+    createdAt: number,
+    at: number,
+    issue: (ends: number) => IssuedHashes,
+  ): NewConnection | undefined {
+    const id = randomUUID();
+    if (code.idpRefreshSealed === null) {
+      const fixedEndsAt = at + connectionLifetimeMs;
+      return {
+        id,
+        fixedEndsAt,
+        idleEndsAt: null,
+        idpRefreshSealed: null,
+        rolesCheckedAt: null,
+        hashes: issue(fixedEndsAt),
+      };
+    }
+    const token = this.#sealer.openForCode(code.idpRefreshSealed, codeHash);
+    if (token === undefined) {
+      this.#log.warn(
+        { clientId: code.clientId },
+        "mcp code refused: its provider token can't be read",
+      );
+      return undefined;
+    }
+    const idleEndsAt = at + connectionIdleLifetimeMs;
+    return {
+      id,
+      fixedEndsAt: null,
+      idleEndsAt,
+      idpRefreshSealed: this.#sealer.sealForConnection(token, id),
+      // The roles were read from the provider when the code was issued.
+      rolesCheckedAt: createdAt,
+      hashes: issue(idleEndsAt),
     };
   }
 

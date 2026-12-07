@@ -12,9 +12,10 @@ export const refusedTokensPerMinute = 300;
 /**
  * The access check on the MCP endpoint: only the app's own access tokens, sent as
  * `Authorization: Bearer`. The session cookie is never read here. No token, or one that is
- * unknown, expired, revoked or for another address: 401 with the challenge that points the
- * client to the protected resource metadata (RFC 9728). A token whose roles don't open Viewing:
- * 403.
+ * unknown, expired, revoked or for another address, or whose connection ended because the user's
+ * access changed: 401 with the challenge that points the client to the protected resource metadata
+ * (RFC 9728). A token whose roles don't open Viewing: 403. The user's access can't be checked at
+ * the sign-in provider and the last check is too old: 503.
  */
 export function mcpTokenGuard(service: OAuthService, now: () => number): onRequestAsyncHookHandler {
   const refusals = new RateLimiter(refusedTokensPerMinute, 60_000, now);
@@ -43,6 +44,16 @@ export function mcpTokenGuard(service: OAuthService, now: () => number): onReque
       match?.[1] === undefined
         ? { kind: 'unknown' as const }
         : await service.checkAccessToken(match[1]);
+    if (check.kind === 'unavailable') {
+      // Fail closed: the user's access can't be checked at the sign-in provider just now.
+      request.log.warn(
+        'mcp access refused: roles not checked, the sign-in provider is unavailable',
+      );
+      return reply.code(503).header('retry-after', '60').send({
+        error: 'temporarily_unavailable',
+        error_description: "Your access can't be checked just now. Try again in a minute.",
+      });
+    }
     if (check.kind === 'ended') {
       request.log.info('mcp access token expired');
       return challenge(reply, 'invalid_token');

@@ -345,7 +345,7 @@ describe('the issuer', () => {
         tid: 'made-up-tenant-a',
       }));
       await expect(provider.finish(clientFor(tenantA))).resolves.toMatchObject({
-        sub: 'made-up-sub',
+        claims: { sub: 'made-up-sub' },
       });
     });
 

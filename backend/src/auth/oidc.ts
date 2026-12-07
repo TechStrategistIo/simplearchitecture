@@ -37,6 +37,34 @@ export class OidcProviderRefused extends Error {
 }
 
 const scope = 'openid profile email';
+/** For an AI agent's connection: a refresh token too, to read the user's roles again later. */
+const refreshScope = `${scope} offline_access`;
+
+/** What the provider gave at the end of a sign-in, or for a refresh token. */
+export interface ProviderTokens {
+  /** The ID token's claims, validated. */
+  claims: IdTokenClaims;
+  /** The provider's refresh token, when it gave one. Never sent to the browser or logged. */
+  refreshToken: string | undefined;
+}
+
+/** The provider refused a refresh token (invalid_grant): it was revoked, or the user is gone. */
+export class OidcGrantRefused extends Error {
+  override name = 'OidcGrantRefused';
+}
+
+/** The provider asks for the user (login, consent or a choice of account): no silent sign-in. */
+export function needsInteraction(error: unknown): boolean {
+  return (
+    error instanceof client.AuthorizationResponseError &&
+    [
+      'login_required',
+      'consent_required',
+      'interaction_required',
+      'account_selection_required',
+    ].includes(error.error)
+  );
+}
 
 type SecretMethod = 'client_secret_post' | 'client_secret_basic';
 
@@ -140,7 +168,14 @@ export class OidcClient {
     return config;
   }
 
-  async startLogin(): Promise<{ url: URL; checks: LoginChecks }> {
+  /**
+   * The address to send the browser to for a sign-in. `refreshScope` asks for a refresh token too
+   * (offline_access), for an AI agent's connection; `silent` asks the provider not to show a page
+   * (prompt=none), where the user has just signed in.
+   */
+  async startLogin(
+    options: { refreshScope?: boolean; silent?: boolean } = {},
+  ): Promise<{ url: URL; checks: LoginChecks }> {
     const config = await this.#config();
     const checks: LoginChecks = {
       codeVerifier: client.randomPKCECodeVerifier(),
@@ -152,7 +187,8 @@ export class OidcClient {
       response_type: 'code',
       // Query mode: the callback is a top-level GET, so the SameSite=Lax login cookie is sent.
       response_mode: 'query',
-      scope,
+      scope: options.refreshScope === true ? refreshScope : scope,
+      ...(options.silent === true ? { prompt: 'none' } : {}),
       code_challenge: await client.calculatePKCECodeChallenge(checks.codeVerifier),
       code_challenge_method: 'S256',
       state: checks.state,
@@ -163,9 +199,10 @@ export class OidcClient {
 
   /**
    * Exchanges the code and validates the ID token (issuer, audience, signature, expiry, nonce)
-   * and the state. Throws on any mismatch. Tokens are not returned: the app keeps none.
+   * and the state. Throws on any mismatch. Only a refresh token is returned with the claims: the
+   * app keeps one for an AI agent's connection only, and no other token.
    */
-  async finishLogin(callbackSearch: string, checks: LoginChecks): Promise<IdTokenClaims> {
+  async finishLogin(callbackSearch: string, checks: LoginChecks): Promise<ProviderTokens> {
     const config = await this.#config();
     // Build the URL from configuration, never from the request's Host header.
     const currentUrl = new URL(this.options.redirectUri);
@@ -178,7 +215,28 @@ export class OidcClient {
     });
     const claims = tokens.claims();
     if (!claims) throw new Error('ID token missing');
-    return claims;
+    return { claims, refreshToken: tokens.refresh_token };
+  }
+
+  /**
+   * A refresh token grant: the new ID token's claims (validated as at sign-in, except the nonce)
+   * and the next refresh token (the same one when the provider doesn't rotate them). Throws
+   * OidcGrantRefused when the provider refuses the token; anything else means it can't be used now.
+   */
+  async refresh(refreshToken: string): Promise<ProviderTokens> {
+    const config = await this.#config();
+    let tokens: Awaited<ReturnType<typeof client.refreshTokenGrant>>;
+    try {
+      tokens = await client.refreshTokenGrant(config, refreshToken);
+    } catch (error) {
+      if (error instanceof client.ResponseBodyError && error.error === 'invalid_grant') {
+        throw new OidcGrantRefused('the provider refused the refresh token');
+      }
+      throw error;
+    }
+    const claims = tokens.claims();
+    if (!claims) throw new Error('the provider sent no ID token for the refresh token');
+    return { claims, refreshToken: tokens.refresh_token ?? refreshToken };
   }
 
   /**
