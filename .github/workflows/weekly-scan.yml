@@ -24,7 +24,7 @@ env:
 jobs:
   scan:
     name: Scan the latest release
-    if: github.repository == 'johannsmit/simplearchitecture'
+    if: github.repository == 'TechStrategistIo/simplearchitecture'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

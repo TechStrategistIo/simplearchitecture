@@ -79,7 +79,7 @@ To report a vulnerability, follow [SECURITY.md](SECURITY.md), never a public iss
 
 ## Report a problem or ask for a change
 
-Want a change? Please create a [GitHub issue](https://github.com/johannsmit/simplearchitecture/issues). Report a security problem privately instead, as [SECURITY.md](SECURITY.md) says. Don't paste real model data or secrets into an issue.
+Want a change? Please create a [GitHub issue](https://github.com/TechStrategistIo/simplearchitecture/issues). Report a security problem privately instead, as [SECURITY.md](SECURITY.md) says. Don't paste real model data or secrets into an issue.
 
 Bug reports and ideas are welcome; code contributions aren't taken.
 

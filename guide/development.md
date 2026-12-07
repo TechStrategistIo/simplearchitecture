@@ -1,6 +1,6 @@
 # Development
 
-For developers: how to build and run SimpleArchitecture from source, and how a release is made. Bug reports and ideas are welcome as [GitHub issues](https://github.com/johannsmit/simplearchitecture/issues); code contributions aren't taken.
+For developers: how to build and run SimpleArchitecture from source, and how a release is made. Bug reports and ideas are welcome as [GitHub issues](https://github.com/TechStrategistIo/simplearchitecture/issues); code contributions aren't taken.
 
 SimpleArchitecture is a React Progressive Web App (`frontend/`) and a Node.js API (`backend/`), in TypeScript, with types shared by both (`shared/`).
 

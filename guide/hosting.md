@@ -12,10 +12,10 @@ SimpleArchitecture is one container image: the API, which also serves the web ap
 
 ## Pull the image
 
-The image is in GitHub Container Registry, `ghcr.io/johannsmit/simplearchitecture:<version>`. A release `v1.2.3` is tagged `1.2.3` and `1.2`. No sign-in is needed.
+The image is in GitHub Container Registry, `ghcr.io/TechStrategistIo/simplearchitecture:<version>`. A release `v1.2.3` is tagged `1.2.3` and `1.2`. No sign-in is needed.
 
 ```sh
-docker pull ghcr.io/johannsmit/simplearchitecture:1.2.3
+docker pull ghcr.io/TechStrategistIo/simplearchitecture:1.2.3
 ```
 
 - There is no `latest` tag, so a pull without a version fails. Pin the full version on the host, so an upgrade happens only when you choose it.

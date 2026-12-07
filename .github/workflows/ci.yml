@@ -122,7 +122,7 @@ jobs:
     name: Publish by digest, test, scan, sign, attest, then tag
     # Only from this repository, by its full name, private or public. A tag in a fork or a copy
     # publishes nothing.
-    if: github.repository == 'johannsmit/simplearchitecture' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'TechStrategistIo/simplearchitecture' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [check, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
