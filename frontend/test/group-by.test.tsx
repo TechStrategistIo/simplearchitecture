@@ -134,6 +134,16 @@ function boxOfNode(node: HTMLElement): Box {
 }
 const cardBox = (id: string) => boxOfNode(card(id)?.closest('.react-flow__node') as HTMLElement);
 
+/** The box is the expected one, to the tenth of a pixel: the transform keeps six significant digits. */
+function expectBoxNear(actual: Box, expected: Box) {
+  expect(actual.x).toBeCloseTo(expected.x, 1);
+  expect(actual.y).toBeCloseTo(expected.y, 1);
+  expect({ width: actual.width, height: actual.height }).toEqual({
+    width: expected.width,
+    height: expected.height,
+  });
+}
+
 /** The group boxes as drawn: header value, count, and box. */
 function groups() {
   return [...canvasEl().querySelectorAll<HTMLElement>('.react-flow__node-groupBox')].map(
@@ -430,12 +440,12 @@ describe('moving cards and boxes', () => {
     const dx = after.x - before.box.x;
     const dy = after.y - before.box.y;
     expect(dx).not.toBe(0);
-    expect(cardBox('crane')).toEqual({
+    expectBoxNear(cardBox('crane'), {
       ...before.crane,
       x: before.crane.x + dx,
       y: before.crane.y + dy,
     });
-    expect(cardBox('gate')).toEqual({
+    expectBoxNear(cardBox('gate'), {
       ...before.gate,
       x: before.gate.x + dx,
       y: before.gate.y + dy,

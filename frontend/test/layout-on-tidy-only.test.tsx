@@ -212,10 +212,11 @@ describe.each(['viewing', 'modelling'] as const)('on a focus canvas in %s', (spa
     await settle();
     expectUnmoved(before);
     // Where the pointer was on the canvas (the jsdom canvas sits at 0, 0), less the card's grip
-    // offset, when nothing is there.
+    // offset, when nothing is there. The transform keeps six significant digits, so the
+    // position is compared to the tenth of a pixel.
     const box = boxOf('lonely');
-    expect(box.x).toBeCloseTo((1500 - view.x) / view.zoom - 60, 6);
-    expect(box.y).toBeCloseTo((900 - view.y) / view.zoom - 22, 6);
+    expect(box.x).toBeCloseTo((1500 - view.x) / view.zoom - 60, 1);
+    expect(box.y).toBeCloseTo((900 - view.y) / view.zoom - 22, 1);
     expectNoOverlapWith('lonely', aroundShop);
   });
 });
