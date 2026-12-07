@@ -469,6 +469,22 @@ describe('Admin → Connected apps', () => {
     await expectNoSeriousAxeViolations();
   });
 
+  it('shows the same last-checked and end lines as the user’s own page', async () => {
+    stubApi(admin, adminApi(everyone));
+    renderAt('/admin/apps');
+    const groups = await screen.findAllByRole('region');
+    const rows = within(groups[0] as HTMLElement).getAllByRole('listitem');
+    const format = (iso: string) =>
+      new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+        new Date(iso),
+      );
+    expect(endLine(rows[0])).toBe(
+      `Last checked ${format('2026-11-03T16:38:00.000Z')} · Ends if unused after ${format('2026-12-03T16:40:00.000Z')}`,
+    );
+    expect(endLine(rows[1])).toBe(`Ends ${format('2026-11-09T09:12:00.000Z')}`);
+    expect(screen.getByRole('main').textContent).not.toContain('Invalid Date');
+  });
+
   it('asks before disconnecting all of a user, saying how many', async () => {
     const fetchMock = stubApi(admin, adminApi(everyone));
     renderAt('/admin/apps');
