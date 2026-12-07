@@ -1138,7 +1138,7 @@ describe('New element: use an existing element instead', () => {
     );
     const node = card('lonely')?.closest<HTMLElement>('.react-flow__node');
     // The jsdom canvas has no size, so its view is unscaled: flow position = pointer.
-    expect(node?.style.transform).toBe('translate(340px,1278px)');
+    expect(node?.style.transform).toMatch(/^translate\(340px, ?1278px\)$/);
     expect(elementPosts(sent)).toEqual([]);
   });
 
