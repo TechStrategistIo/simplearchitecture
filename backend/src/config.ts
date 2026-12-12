@@ -32,7 +32,7 @@ function rolesDiffer(config: {
   );
 }
 const rolesDifferIssue = {
-  message: 'OIDC_ROLE_ADMIN, OIDC_ROLE_MODELLER and OIDC_ROLE_VIEWER must all differ',
+  error: 'OIDC_ROLE_ADMIN, OIDC_ROLE_MODELLER and OIDC_ROLE_VIEWER must all differ',
   path: ['OIDC_ROLE_VIEWER'],
 };
 
@@ -266,7 +266,7 @@ const testSchema = z
   // app. So the callback must be on WEB_ORIGIN's host (the port may differ, as in development).
   .refine(
     (config) => new URL(config.AUTH_REDIRECT_URI).hostname === new URL(config.WEB_ORIGIN).hostname,
-    { message: "must be on WEB_ORIGIN's host", path: ['AUTH_REDIRECT_URI'] },
+    { error: "must be on WEB_ORIGIN's host", path: ['AUTH_REDIRECT_URI'] },
   );
 
 export type Config = z.infer<typeof testSchema>;
@@ -387,7 +387,7 @@ function developmentSchemaFor(federated: boolean) {
     .superRefine(checkDatabaseAuth, alongsideOtherProblems)
     .refine(rolesDiffer, rolesDifferIssue)
     .refine((settings) => settings.FRONTEND_PORT !== settings.BACKEND_PORT, {
-      message: 'must differ from FRONTEND_PORT',
+      error: 'must differ from FRONTEND_PORT',
       path: ['BACKEND_PORT'],
     })
     .transform(({ APP_DOMAIN, FRONTEND_PORT, BACKEND_PORT, ...settings }): Config => ({
@@ -429,11 +429,11 @@ function productionSchemaFor(federated: boolean) {
       // Not obviously guessable. A random secret (`openssl rand -base64 48`, or even hex) has far
       // more different characters than this.
       .refine((config) => new Set(config.SESSION_SECRET).size >= minSessionSecretCharacters, {
-        message: `is too weak: use a random value (at least ${minSessionSecretCharacters} different characters)`,
+        error: `is too weak: use a random value (at least ${minSessionSecretCharacters} different characters)`,
         path: ['SESSION_SECRET'],
       })
       .refine((config) => config.SESSION_SECRET !== config.OIDC_CLIENT_SECRET, {
-        message: 'must not be the same as OIDC_CLIENT_SECRET',
+        error: 'must not be the same as OIDC_CLIENT_SECRET',
         path: ['SESSION_SECRET'],
       })
       .transform(({ APP_DOMAIN, TRUST_PROXY, ...settings }): Config => {

@@ -101,7 +101,7 @@ const relationshipRule = z
       rule.informationFlow !== true || hasStandardEdgeProperty('sourceToTargetData', rule.relation),
     {
       path: ['informationFlow'],
-      message: 'only applies to a type that can have it (Relation)',
+      error: 'only applies to a type that can have it (Relation)',
     },
   );
 
