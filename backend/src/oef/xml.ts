@@ -269,7 +269,6 @@ export function parseXml(
     attributeNamePrefix: '@_',
     removeNSPrefix: true,
     processEntities: false,
-    htmlEntities: false,
     ignoreDeclaration: true,
     ignorePiTags: true,
     parseTagValue: false,
