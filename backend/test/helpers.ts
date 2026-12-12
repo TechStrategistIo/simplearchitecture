@@ -17,6 +17,7 @@ export const testConfig: Config = {
   HOST: 'localhost',
   TRUST_PROXY: 0,
   NODE_ENV: 'test',
+  OIDC_ENABLED: true,
   LOG_LEVEL: 'silent',
   OIDC_ISSUER: 'https://idp.example.test/tenant-a',
   OIDC_ROLES_CLAIM: 'roles',

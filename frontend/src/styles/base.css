@@ -496,3 +496,18 @@ h4 {
   gap: 8px;
   margin-top: 8px;
 }
+
+/* Local sign-in (OIDC_ENABLED=false): the form in the signed-out card, left-aligned. */
+.local-sign-in {
+  text-align: start;
+}
+
+.local-sign-in .field + .field {
+  margin-top: 12px;
+}
+
+.local-sign-in .btn {
+  width: 100%;
+  margin-top: 20px;
+  justify-content: center;
+}

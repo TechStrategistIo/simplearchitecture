@@ -32,7 +32,8 @@ function isMeResponse(value: unknown): value is MeResponse {
     Array.isArray(me.roles) &&
     me.roles.every(isRole) &&
     Array.isArray(me.spaces) &&
-    me.spaces.every(isSpace)
+    me.spaces.every(isSpace) &&
+    (me.signIn === 'oidc' || me.signIn === 'local')
   );
 }
 

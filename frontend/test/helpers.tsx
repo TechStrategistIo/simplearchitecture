@@ -11,6 +11,7 @@ export const admin: MeResponse = {
   email: 'alex@example.com',
   roles: ['Admin'],
   spaces: ['viewing', 'modelling', 'admin'],
+  signIn: 'oidc',
 };
 export const modeller: MeResponse = {
   ...admin,
@@ -38,7 +39,7 @@ export function apiError(status: number, message: string, extra: object = {}): R
 
 /**
  * Stubs fetch. /api/me answers as `me` (a body, or a Response for errors); other requests go to
- * the handlers in order (first answer wins). The defined properties are none unless a handler
+ * the handlers in order (first answer wins), then /api/sign-in-method answers `oidc`. The defined properties are none unless a handler
  * answers them. Anything else unhandled fails the request.
  */
 export function stubApi(
@@ -59,6 +60,10 @@ export function stubApi(
         headers: new Headers(init?.headers),
       });
       if (answer) return answer;
+    }
+    // Signed out: the sign-in page asks which form to show. A provider, unless a handler says not.
+    if (url === '/api/sign-in-method' && method === 'GET') {
+      return Response.json({ method: 'oidc' });
     }
     if (url === '/api/properties' && method === 'GET') {
       return Response.json({ properties: [], elementProperties: [] });

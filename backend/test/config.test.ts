@@ -27,6 +27,7 @@ describe('loadConfig', () => {
   it('applies defaults in tests', () => {
     expect(loadConfig(required)).toEqual({
       ...required,
+      OIDC_ENABLED: true,
       PORT: 3000,
       HOST: 'localhost',
       TRUST_PROXY: 0,
@@ -296,6 +297,7 @@ describe('loadConfig', () => {
       const { APP_DOMAIN, FRONTEND_PORT, BACKEND_PORT, ...settings } = development;
       expect(loadConfig(development)).toEqual({
         ...settings,
+        OIDC_ENABLED: true,
         NODE_ENV: 'development',
         WEB_ORIGIN: `http://${APP_DOMAIN}:${FRONTEND_PORT}`,
         AUTH_REDIRECT_URI: `http://${APP_DOMAIN}:${BACKEND_PORT}/auth/callback`,
@@ -408,6 +410,7 @@ describe('loadConfig', () => {
       const settings = withoutDomain(production);
       expect(loadConfig(production)).toEqual({
         ...settings,
+        OIDC_ENABLED: true,
         WEB_ORIGIN: 'https://app.example.com',
         AUTH_REDIRECT_URI: 'https://app.example.com/auth/callback',
         PORT: 8080,

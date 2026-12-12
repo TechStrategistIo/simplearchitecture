@@ -1,5 +1,6 @@
 import {
   isHexColour,
+  isRole,
   isLogLevelName,
   validProductTitle,
   type AboutResponse,
@@ -8,6 +9,17 @@ import {
   type LogoMediaType,
 } from '@simplearchitecture/shared';
 import type {
+  ChangePasswordRequest,
+  LocalSignInRequest,
+  LocalSignInResult,
+  LocalUser,
+  LocalUserList,
+  LocalUserResult,
+  NewLocalUserRequest,
+  ResetPasswordRequest,
+  SignInMethod,
+  SignInMethodResponse,
+  UpdateLocalUserRequest,
   AdminConnectedApp,
   AdminConnectedAppList,
   AdminDisconnectResult,
@@ -1100,4 +1112,123 @@ export async function adminDisconnectUser(userId: string): Promise<number> {
 /** DELETE /api/admin/agents (Admin): how many ended. */
 export async function adminDisconnectAll(): Promise<number> {
   return disconnected(await request('/api/admin/agents', { method: 'DELETE' }));
+}
+
+/** GET /api/sign-in-method (public): which sign-in the signed-out page shows. */
+export async function getSignInMethod(signal?: AbortSignal): Promise<SignInMethod> {
+  const body = await json(await request('/api/sign-in-method', signal ? { signal } : {}));
+  const method = (body as Partial<SignInMethodResponse> | null)?.method;
+  if (method !== 'oidc' && method !== 'local') {
+    throw new ApiRequestError(200, 'The server sent an unexpected answer.');
+  }
+  return method;
+}
+
+/**
+ * POST /auth/local/login: signs in with a user name and password. A 401 is a refused sign-in, not
+ * an ended session. Throws ApiRequestError with the server's message.
+ */
+export async function signInLocally(
+  signIn: LocalSignInRequest,
+): Promise<LocalSignInResult['result']> {
+  const body = await json(
+    await request('/auth/local/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(signIn),
+      ownSessionHandling: true,
+    }),
+  );
+  const result = (body as Partial<LocalSignInResult> | null)?.result;
+  if (result !== 'signed-in' && result !== 'password-change-required') {
+    throw new ApiRequestError(200, 'The server sent an unexpected answer.');
+  }
+  return result;
+}
+
+/** POST /api/me/password: a signed-in local user changes their own password. */
+export async function changeOwnPassword(change: ChangePasswordRequest): Promise<void> {
+  await request('/api/me/password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  });
+}
+
+function isLocalUser(value: unknown): value is LocalUser {
+  return (
+    isObject(value) &&
+    isString(value.id) &&
+    isString(value.userName) &&
+    isString(value.name) &&
+    isTextOrNull(value.email) &&
+    isRole(value.role) &&
+    typeof value.disabled === 'boolean' &&
+    typeof value.mustChangePassword === 'boolean' &&
+    isTextOrNull(value.lockedUntil) &&
+    isString(value.createdAt)
+  );
+}
+
+async function localUserOf(response: Response): Promise<LocalUser> {
+  const user = ((await json(response)) as Partial<LocalUserResult> | null)?.user;
+  if (!isLocalUser(user)) throw new ApiRequestError(200, 'The server sent an unexpected user.');
+  return user;
+}
+
+/** GET /api/users (Admin): the local users, by user name. */
+export async function listLocalUsers(signal?: AbortSignal): Promise<LocalUser[]> {
+  const body = await json(await request('/api/users', signal ? { signal } : {}));
+  const users = (body as Partial<LocalUserList> | null)?.users;
+  if (!Array.isArray(users) || !users.every(isLocalUser)) {
+    throw new ApiRequestError(200, 'The server sent an unexpected list.');
+  }
+  return users;
+}
+
+/** POST /api/users (Admin). */
+export async function createLocalUser(user: NewLocalUserRequest): Promise<LocalUser> {
+  return localUserOf(
+    await request('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(user),
+    }),
+  );
+}
+
+/** PATCH /api/users/:id (Admin). */
+export async function updateLocalUser(
+  id: string,
+  change: UpdateLocalUserRequest,
+): Promise<LocalUser> {
+  return localUserOf(
+    await request(`/api/users/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change),
+    }),
+  );
+}
+
+/** POST /api/users/:id/password (Admin): a new first password. */
+export async function resetLocalUserPassword(
+  id: string,
+  reset: ResetPasswordRequest,
+): Promise<void> {
+  await request(`/api/users/${encodeURIComponent(id)}/password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(reset),
+  });
+}
+
+/** DELETE /api/users/:id (Admin). Already gone (404) counts as done. */
+export async function removeLocalUser(id: string): Promise<void> {
+  try {
+    await request(`/api/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.status === 404) return;
+    throw error;
+  }
 }

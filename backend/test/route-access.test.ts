@@ -23,6 +23,7 @@ const expectedAccess: Record<string, Level> = {
   'GET /auth/callback': 'public',
   'POST /auth/logout': 'public',
   'GET /api/health': 'public',
+  'GET /api/sign-in-method': 'public',
   'GET /api/branding': 'public',
   'GET /api/branding/logo': 'public',
   'GET /api/branding/dark-logo': 'public',

@@ -44,14 +44,20 @@ services:
     environment:
       APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN in .env}
       DATABASE_URL: postgres://simplearchitecture:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/simplearchitecture?sslmode=disable
-      OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER in .env}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in .env}
-      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET in .env}
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
-      OIDC_ROLES_CLAIM: ${OIDC_ROLES_CLAIM:?Set OIDC_ROLES_CLAIM in .env}
-      OIDC_ROLE_ADMIN: ${OIDC_ROLE_ADMIN:?Set OIDC_ROLE_ADMIN in .env}
-      OIDC_ROLE_MODELLER: ${OIDC_ROLE_MODELLER:?Set OIDC_ROLE_MODELLER in .env}
-      OIDC_ROLE_VIEWER: ${OIDC_ROLE_VIEWER:?Set OIDC_ROLE_VIEWER in .env}
+      # Sign-in: your provider's settings (the default), or, with OIDC_ENABLED=false, the app's own
+      # users, the first one from LOCAL_ADMIN_PASSWORD. Whichever is used, the app checks it at
+      # start and its log names any setting that is missing (docker compose logs app). An empty
+      # value counts as not set.
+      OIDC_ENABLED: ${OIDC_ENABLED:-}
+      LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_ROLES_CLAIM: ${OIDC_ROLES_CLAIM:-}
+      OIDC_ROLE_ADMIN: ${OIDC_ROLE_ADMIN:-}
+      OIDC_ROLE_MODELLER: ${OIDC_ROLE_MODELLER:-}
+      OIDC_ROLE_VIEWER: ${OIDC_ROLE_VIEWER:-}
     # The image's own health check, written out: the API answers once the migrations have run.
     healthcheck:
       test:

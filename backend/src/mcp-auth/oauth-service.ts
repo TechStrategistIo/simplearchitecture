@@ -499,8 +499,9 @@ export class OAuthService {
 
   /**
    * The user's decision on a held request, used once: where the browser goes next. Deny: back to
-   * the agent with `access_denied`. Allow: `confirm` prepares the round trip through the sign-in
-   * provider that gets a refresh token for the connection, and gives the provider's address; the
+   * the agent with `access_denied`. Allow with local users: `confirm` gives `finish`, which makes
+   * the connection once the request is used up. Allow with a provider: `confirm` prepares the round
+   * trip through the sign-in provider that gets a refresh token for the connection, and gives the provider's address; the
    * request is used up only when that is ready, so a provider that can't be reached can be tried
    * again (`confirm` throws). Its `commit` (the login-state cookie) runs only once this decision
    * has used up the request: a decision that loses a race gets nothing. The round trip ends in finishConsent. A user whose roles don't
@@ -511,7 +512,9 @@ export class OAuthService {
     id: string,
     user: ConsentingUser,
     allow: boolean,
-    confirm: (pending: PendingConsent) => Promise<{ location: string; commit: () => void }>,
+    confirm: (
+      pending: PendingConsent,
+    ) => Promise<{ location: string; commit: () => void } | { finish: () => Promise<string> }>,
   ): Promise<DecisionResult | undefined> {
     if (allow) {
       const held = await this.#held(id, user.id, false);
@@ -525,6 +528,9 @@ export class OAuthService {
       }
       const started = await confirm({ request: held, userId: user.id });
       if ((await this.#held(id, user.id, true)) === undefined) return undefined;
+      // Local users: no provider to go through, so the connection is made now, after the request
+      // is used up (a decision that loses a race makes none).
+      if ('finish' in started) return { kind: 'confirming', location: await started.finish() };
       started.commit();
       return { kind: 'confirming', location: started.location };
     }

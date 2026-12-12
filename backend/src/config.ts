@@ -1,3 +1,4 @@
+import { maxPasswordLength, minPasswordLength, passwordProblem } from '@simplearchitecture/shared';
 import { z } from 'zod';
 import { parseDatabaseUrl } from './db/connection.js';
 import type { WorkloadIdentity } from './db/entra-token.js';
@@ -96,6 +97,45 @@ function checkClientAuth(config: ClientAuthSettings, context: z.RefinementCtx): 
   }
 }
 const alongsideOtherProblems = { when: () => true };
+
+// Optional, default true. `false`: no OpenID Connect provider; people sign in with a user name and
+// password the app keeps (Admin → Users), and the OIDC_* settings are not read.
+const oidcEnabledSetting = z.stringbool({ error: 'must be true or false' });
+// With OIDC_ENABLED=false: the first password of the user `admin`, which the app creates when it
+// has no users. Read only then; that first sign-in must choose a new one.
+const localAdminPasswordSetting = z
+  .string()
+  .refine(
+    (value) => passwordProblem(value, 'admin') === undefined,
+    `must be ${String(minPasswordLength)} to ${String(maxPasswordLength)} characters, and not "admin"`,
+  )
+  .optional();
+
+/** Whether the configuration signs in with an OpenID Connect provider (OIDC_ENABLED, default true). */
+function oidcEnabled(env: NodeJS.ProcessEnv): boolean {
+  const value = withoutEmpty(env).OIDC_ENABLED;
+  if (value === undefined) return true;
+  const parsed = oidcEnabledSetting.safeParse(value);
+  // An unreadable value is reported by the OIDC schema, which reads it too.
+  return !parsed.success || parsed.data;
+}
+
+// Tests: the provider settings are required while OIDC_ENABLED is on.
+function checkOidcSettings(
+  config: {
+    OIDC_ENABLED: boolean;
+    OIDC_ISSUER?: string | undefined;
+    OIDC_CLIENT_ID?: string | undefined;
+  },
+  context: z.RefinementCtx,
+): void {
+  if (!config.OIDC_ENABLED) return;
+  for (const name of ['OIDC_ISSUER', 'OIDC_CLIENT_ID'] as const) {
+    if (config[name] === undefined) {
+      context.addIssue({ code: 'custom', message: 'is required', path: [name] });
+    }
+  }
+}
 
 // How the app signs in to PostgreSQL. Unset or `password`: the password in DATABASE_URL. `entra`:
 // Microsoft Entra sign-in (Azure Database for PostgreSQL) with an access token got through the
@@ -221,9 +261,12 @@ const testSchema = z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
 
+    // false: local users instead of an OIDC provider (the provider settings are then optional).
+    OIDC_ENABLED: oidcEnabledSetting.default(true),
+    LOCAL_ADMIN_PASSWORD: localAdminPasswordSetting,
     // The OIDC provider.
-    OIDC_ISSUER: issuerSetting(/^https?$/),
-    OIDC_CLIENT_ID: clientIdSetting,
+    OIDC_ISSUER: issuerSetting(/^https?$/).optional(),
+    OIDC_CLIENT_ID: clientIdSetting.optional(),
     OIDC_CLIENT_AUTH: clientAuthSetting,
     OIDC_CLIENT_SECRET: clientSecretSetting,
     AZURE_FEDERATED_TOKEN_FILE: federatedTokenFileSetting,
@@ -254,7 +297,10 @@ const testSchema = z
     // config/oef-mapping.json at the repo root.
     OEF_MAPPING_PATH: z.string().optional(),
   })
-  .superRefine(checkClientAuth, alongsideOtherProblems)
+  .superRefine(checkOidcSettings, alongsideOtherProblems)
+  .superRefine((config, context) => {
+    if (config.OIDC_ENABLED) checkClientAuth(config, context);
+  }, alongsideOtherProblems)
   .superRefine(checkDatabaseAuth, alongsideOtherProblems)
   .transform(({ WEB_ORIGIN, AUTH_REDIRECT_URI, ...rest }) => ({
     ...rest,
@@ -364,8 +410,33 @@ function sharedSettingsFor(federated: boolean) {
     AZURE_FEDERATED_TOKEN_FILE: federatedTokenFileSetting,
     // Optional (see databaseAuthSetting): DATABASE_AUTH=entra signs in with the workload identity.
     ...databaseAuthSettings,
+    // Optional: true, the default, or left out.
+    OIDC_ENABLED: oidcEnabledSetting.optional(),
   };
 }
+
+// With OIDC_ENABLED=false: no provider settings. LOCAL_ADMIN_PASSWORD is checked here when set;
+// the app requires it at startup only while it has no users.
+function localSettings() {
+  return {
+    APP_DOMAIN: sharedSettingsFor(false).APP_DOMAIN,
+    DATABASE_URL: databaseUrlSetting,
+    SESSION_SECRET: z.string(required).min(32, 'must be at least 32 characters'),
+    OIDC_ENABLED: oidcEnabledSetting,
+    LOCAL_ADMIN_PASSWORD: localAdminPasswordSetting,
+    AZURE_FEDERATED_TOKEN_FILE: federatedTokenFileSetting,
+    ...databaseAuthSettings,
+  };
+}
+
+// The provider settings a configuration without a provider still carries (they are never used).
+const localSignIn = {
+  OIDC_ENABLED: false,
+  OIDC_ROLES_CLAIM: 'roles',
+  OIDC_ROLE_ADMIN: 'Admin',
+  OIDC_ROLE_MODELLER: 'Modeller',
+  OIDC_ROLE_VIEWER: 'Viewer',
+} as const;
 
 // Fixed in development and in the image.
 const fixed = { LOG_LEVEL: 'info', DATABASE_WAIT_SECONDS: 60 } as const;
@@ -375,6 +446,33 @@ const portSetting = z
   .regex(/^\d{1,5}$/, 'must be a port number, like 3000')
   .transform(Number)
   .refine((port) => port >= 1 && port <= 65535, 'must be a port number from 1 to 65535');
+
+// Development's fixed values, from the domain and the two ports.
+function developmentRuntime(domain: string, frontendPort: number, backendPort: number) {
+  return {
+    ...fixed,
+    NODE_ENV: 'development' as const,
+    // The web app on Vite; the sign-in callback on the API, which sets the session cookie for
+    // APP_DOMAIN (cookies ignore the port). Plain http: providers allow it for localhost only.
+    // Normalised as browsers send them: port 80 is left out of the Origin header.
+    WEB_ORIGIN: new URL(`http://${domain}:${String(frontendPort)}`).origin,
+    AUTH_REDIRECT_URI: new URL(`http://${domain}:${String(backendPort)}/auth/callback`).href,
+    PORT: backendPort,
+    HOST: 'localhost',
+    TRUST_PROXY: 0,
+    // Plain http: every browser accepts these only without Secure.
+    COOKIE_SECURE: false,
+  };
+}
+
+const portsDiffer = [
+  (settings: { FRONTEND_PORT: number; BACKEND_PORT: number }) =>
+    settings.FRONTEND_PORT !== settings.BACKEND_PORT,
+  { error: 'must differ from FRONTEND_PORT', path: ['BACKEND_PORT'] },
+] as [
+  (settings: { FRONTEND_PORT: number; BACKEND_PORT: number }) => boolean,
+  { error: string; path: string[] },
+];
 
 function developmentSchemaFor(federated: boolean) {
   return z
@@ -386,24 +484,23 @@ function developmentSchemaFor(federated: boolean) {
     .superRefine(checkFederatedTokenFile, alongsideOtherProblems)
     .superRefine(checkDatabaseAuth, alongsideOtherProblems)
     .refine(rolesDiffer, rolesDifferIssue)
-    .refine((settings) => settings.FRONTEND_PORT !== settings.BACKEND_PORT, {
-      error: 'must differ from FRONTEND_PORT',
-      path: ['BACKEND_PORT'],
-    })
+    .refine(...portsDiffer)
     .transform(({ APP_DOMAIN, FRONTEND_PORT, BACKEND_PORT, ...settings }): Config => ({
       ...settings,
-      ...fixed,
-      NODE_ENV: 'development',
-      // The web app on Vite; the sign-in callback on the API, which sets the session cookie for
-      // APP_DOMAIN (cookies ignore the port). Plain http: providers allow it for localhost only.
-      // Normalised as browsers send them: port 80 is left out of the Origin header.
-      WEB_ORIGIN: new URL(`http://${APP_DOMAIN}:${FRONTEND_PORT}`).origin,
-      AUTH_REDIRECT_URI: new URL(`http://${APP_DOMAIN}:${BACKEND_PORT}/auth/callback`).href,
-      PORT: BACKEND_PORT,
-      HOST: 'localhost',
-      TRUST_PROXY: 0,
-      // Plain http: every browser accepts these only without Secure.
-      COOKIE_SECURE: false,
+      ...developmentRuntime(APP_DOMAIN, FRONTEND_PORT, BACKEND_PORT),
+      OIDC_ENABLED: true,
+    }));
+}
+
+function localDevelopmentSchema() {
+  return z
+    .object({ FRONTEND_PORT: portSetting, BACKEND_PORT: portSetting, ...localSettings() })
+    .superRefine(checkDatabaseAuth, alongsideOtherProblems)
+    .refine(...portsDiffer)
+    .transform(({ APP_DOMAIN, FRONTEND_PORT, BACKEND_PORT, ...settings }): Config => ({
+      ...settings,
+      ...developmentRuntime(APP_DOMAIN, FRONTEND_PORT, BACKEND_PORT),
+      ...localSignIn,
     }));
 }
 
@@ -417,52 +514,125 @@ const productionTrustProxySetting = z.coerce
   .max(5, 'must be the number of proxies in front of the API, 1 to 5')
   .optional();
 /** Settings the image reads when they are set. */
-export const optionalProductionSettings = ['TRUST_PROXY'] as const;
+export const optionalProductionSettings = ['TRUST_PROXY', 'OIDC_ENABLED'] as const;
 
-function productionSchemaFor(federated: boolean) {
-  return (
-    z
-      .object({ ...sharedSettingsFor(federated), TRUST_PROXY: productionTrustProxySetting })
-      .superRefine(checkFederatedTokenFile, alongsideOtherProblems)
-      .superRefine(checkDatabaseAuth, alongsideOtherProblems)
-      .refine(rolesDiffer, rolesDifferIssue)
-      // Not obviously guessable. A random secret (`openssl rand -base64 48`, or even hex) has far
-      // more different characters than this.
-      .refine((config) => new Set(config.SESSION_SECRET).size >= minSessionSecretCharacters, {
-        error: `is too weak: use a random value (at least ${minSessionSecretCharacters} different characters)`,
-        path: ['SESSION_SECRET'],
-      })
-      .refine((config) => config.SESSION_SECRET !== config.OIDC_CLIENT_SECRET, {
-        error: 'must not be the same as OIDC_CLIENT_SECRET',
-        path: ['SESSION_SECRET'],
-      })
-      .transform(({ APP_DOMAIN, TRUST_PROXY, ...settings }): Config => {
-        const origin = `https://${APP_DOMAIN}`;
-        return {
-          ...settings,
-          ...fixed,
-          NODE_ENV: 'production',
-          WEB_ORIGIN: origin,
-          AUTH_REDIRECT_URI: `${origin}/auth/callback`,
-          // The image's port, behind https proxies (one unless TRUST_PROXY says otherwise).
-          PORT: 8080,
-          HOST: '0.0.0.0',
-          TRUST_PROXY: TRUST_PROXY ?? 1,
-          COOKIE_SECURE: true,
-        };
-      })
-  );
+/**
+ * With OIDC_ENABLED=false, the settings the image reads: no provider settings, and
+ * LOCAL_ADMIN_PASSWORD for the first start (required by the app only while it has no users).
+ */
+export const localProductionSettings = [
+  'APP_DOMAIN',
+  'DATABASE_URL',
+  'SESSION_SECRET',
+  'OIDC_ENABLED',
+] as const;
+export const localDevelopmentSettings = [
+  ...localProductionSettings,
+  'FRONTEND_PORT',
+  'BACKEND_PORT',
+] as const;
+/** The provider settings, not read with OIDC_ENABLED=false. */
+const oidcOnlySettings = [
+  'OIDC_ISSUER',
+  'OIDC_CLIENT_ID',
+  'OIDC_CLIENT_SECRET',
+  'OIDC_CLIENT_AUTH',
+  'OIDC_ROLES_CLAIM',
+  'OIDC_ROLE_ADMIN',
+  'OIDC_ROLE_MODELLER',
+  'OIDC_ROLE_VIEWER',
+];
+
+// The image's fixed values, from the domain and the number of proxies.
+function productionRuntime(domain: string, trustProxy: number | undefined) {
+  const origin = `https://${domain}`;
+  return {
+    ...fixed,
+    NODE_ENV: 'production' as const,
+    WEB_ORIGIN: origin,
+    AUTH_REDIRECT_URI: `${origin}/auth/callback`,
+    // The image's port, behind https proxies (one unless TRUST_PROXY says otherwise).
+    PORT: 8080,
+    HOST: '0.0.0.0',
+    TRUST_PROXY: trustProxy ?? 1,
+    COOKIE_SECURE: true,
+  };
 }
 
-// Without OIDC_CLIENT_AUTH=federated, exactly the schemas of the ten required settings.
+// Not obviously guessable. A random secret (`openssl rand -base64 48`, or even hex) has far more
+// different characters than this.
+const strongSessionSecret = [
+  (config: { SESSION_SECRET: string }) =>
+    new Set(config.SESSION_SECRET).size >= minSessionSecretCharacters,
+  {
+    error: `is too weak: use a random value (at least ${String(minSessionSecretCharacters)} different characters)`,
+    path: ['SESSION_SECRET'],
+  },
+] as [(config: { SESSION_SECRET: string }) => boolean, { error: string; path: string[] }];
+
+function productionSchemaFor(federated: boolean) {
+  return z
+    .object({ ...sharedSettingsFor(federated), TRUST_PROXY: productionTrustProxySetting })
+    .superRefine(checkFederatedTokenFile, alongsideOtherProblems)
+    .superRefine(checkDatabaseAuth, alongsideOtherProblems)
+    .refine(rolesDiffer, rolesDifferIssue)
+    .refine(...strongSessionSecret)
+    .refine((config) => config.SESSION_SECRET !== config.OIDC_CLIENT_SECRET, {
+      error: 'must not be the same as OIDC_CLIENT_SECRET',
+      path: ['SESSION_SECRET'],
+    })
+    .transform(({ APP_DOMAIN, TRUST_PROXY, ...settings }): Config => ({
+      ...settings,
+      ...productionRuntime(APP_DOMAIN, TRUST_PROXY),
+      OIDC_ENABLED: true,
+    }));
+}
+
+function localProductionSchema() {
+  return z
+    .object({ ...localSettings(), TRUST_PROXY: productionTrustProxySetting })
+    .superRefine(checkDatabaseAuth, alongsideOtherProblems)
+    .refine(...strongSessionSecret)
+    .refine((config) => config.SESSION_SECRET !== config.LOCAL_ADMIN_PASSWORD, {
+      error: 'must not be the same as LOCAL_ADMIN_PASSWORD',
+      path: ['SESSION_SECRET'],
+    })
+    .transform(({ APP_DOMAIN, TRUST_PROXY, ...settings }): Config => ({
+      ...settings,
+      ...productionRuntime(APP_DOMAIN, TRUST_PROXY),
+      ...localSignIn,
+    }));
+}
+
+// Without OIDC_CLIENT_AUTH=federated or OIDC_ENABLED=false, exactly the schemas of the ten
+// required settings.
 const schemas = {
-  development: { standard: developmentSchemaFor(false), federated: developmentSchemaFor(true) },
-  production: { standard: productionSchemaFor(false), federated: productionSchemaFor(true) },
+  development: {
+    standard: developmentSchemaFor(false),
+    federated: developmentSchemaFor(true),
+    local: localDevelopmentSchema(),
+  },
+  production: {
+    standard: productionSchemaFor(false),
+    federated: productionSchemaFor(true),
+    local: localProductionSchema(),
+  },
 };
 
 /** OIDC_CLIENT_AUTH=federated: the client secret is not read. */
 function isFederated(env: NodeJS.ProcessEnv): boolean {
   return withoutEmpty(env).OIDC_CLIENT_AUTH === 'federated';
+}
+
+/** Which schema reads the settings: without a provider, with its secret, or federated. */
+function signInKind(env: NodeJS.ProcessEnv): 'standard' | 'federated' | 'local' {
+  if (!oidcEnabled(env)) return 'local';
+  return isFederated(env) ? 'federated' : 'standard';
+}
+
+/** Whether the settings sign in with local users (OIDC_ENABLED=false). */
+export function isLocalSignIn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return !oidcEnabled(env);
 }
 
 export class ConfigError extends Error {
@@ -535,11 +705,26 @@ function alternativeSignInHint(env: NodeJS.ProcessEnv): string {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const mode = modeOf(env);
   if (mode === 'test') return parseEnv(testSchema, env);
+  const kind = signInKind(env);
   if (mode === 'development') {
+    if (kind === 'local') {
+      return parseEnv(
+        schemas.development.local,
+        env,
+        `\nWith OIDC_ENABLED=false, development reads these settings from .env, all required: ${localDevelopmentSettings.join(', ')}; and LOCAL_ADMIN_PASSWORD while there are no users.${alternativeSignInHint(env)}`,
+      );
+    }
     return parseEnv(
-      schemas.development[isFederated(env) ? 'federated' : 'standard'],
+      schemas.development[kind],
       env,
       `${renameHint(env)}\nDevelopment reads exactly these settings from .env, all required: ${developmentSettings.join(', ')}.${alternativeSignInHint(env)}`,
+    );
+  }
+  if (kind === 'local') {
+    return parseEnv(
+      schemas.production.local,
+      env,
+      `\nWith OIDC_ENABLED=false, the image reads these settings, all required: ${localProductionSettings.join(', ')}; and LOCAL_ADMIN_PASSWORD while there are no users.${alternativeSignInHint(env)}`,
     );
   }
   const moved =
@@ -547,7 +732,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       ? '\nWEB_ORIGIN is no longer read: set APP_DOMAIN to the domain only, like architecture.example.com.'
       : '';
   return parseEnv(
-    schemas.production[isFederated(env) ? 'federated' : 'standard'],
+    schemas.production[kind],
     env,
     `${moved}${renameHint(env)}\nThe image reads exactly these settings, all required: ${productionSettings.join(', ')}.${alternativeSignInHint(env)}`,
   );
@@ -557,14 +742,29 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 export function ignoredSettings(env: NodeJS.ProcessEnv = process.env): string[] {
   const mode = modeOf(env);
   if (mode === 'test') return [];
-  const read: readonly string[] =
-    mode === 'production'
-      ? [...productionSettings, ...optionalProductionSettings]
-      : developmentSettings;
+  const local = !oidcEnabled(env);
+  let read: readonly string[];
+  if (local) {
+    read =
+      mode === 'production'
+        ? [...localProductionSettings, 'LOCAL_ADMIN_PASSWORD', 'TRUST_PROXY']
+        : [...localDevelopmentSettings, 'LOCAL_ADMIN_PASSWORD'];
+  } else {
+    read =
+      mode === 'production'
+        ? [...productionSettings, ...optionalProductionSettings, 'OIDC_CLIENT_AUTH']
+        : [...developmentSettings, 'OIDC_ENABLED', 'OIDC_CLIENT_AUTH'];
+  }
   const set = withoutEmpty(env);
   // The federated credential replaces the secret, so a secret left on the host is not used.
-  const unused = isFederated(env) ? ['OIDC_CLIENT_SECRET'] : [];
-  return [...developmentSettings, ...retiredSettings].filter(
+  const unused = !local && isFederated(env) ? ['OIDC_CLIENT_SECRET'] : [];
+  const candidates = new Set([
+    ...developmentSettings,
+    ...retiredSettings,
+    ...oidcOnlySettings,
+    'LOCAL_ADMIN_PASSWORD',
+  ]);
+  return [...candidates].filter(
     (name) => name in set && (!read.includes(name) || unused.includes(name)),
   );
 }

@@ -37,6 +37,7 @@ const ConnectedAppsAdminPage = loadPage(
   async () => (await import('./admin/ConnectedAppsAdminPage')).ConnectedAppsAdminPage,
 );
 const LogsPage = loadPage(async () => (await import('./admin/LogsPage')).LogsPage);
+const UsersPage = loadPage(async () => (await import('./admin/UsersPage')).UsersPage);
 const HelpIndexPage = loadPage(async () => (await import('./help/HelpIndexPage')).HelpIndexPage);
 const ViewingHelp = loadPage(async () => (await import('./help/ViewingHelp')).ViewingHelp);
 const ModellingHelp = loadPage(async () => (await import('./help/ModellingHelp')).ModellingHelp);
@@ -68,6 +69,12 @@ function Lazy({ children }: { children: ReactNode }) {
 function SpaceGate({ space, children }: { space: Space; children: ReactNode }) {
   const me = useMe();
   return me.spaces.includes(space) ? children : <NoAccessPage space={space} />;
+}
+
+/** Admin → Users: only with local users. With a provider, users are managed there. */
+function LocalUsersOnly({ children }: { children: ReactNode }) {
+  const me = useMe();
+  return me.signIn === 'local' ? children : <NotFoundPage />;
 }
 
 /** Lands on the first space the user can use, or explains that they have none. */
@@ -133,7 +140,7 @@ function SignedInRoutes() {
             </SpaceGate>
           }
         >
-          {/* Users, roles and the metamodel follow. */}
+          {/* Roles and the metamodel follow. */}
           <Route index element={<Navigate to="models" replace />} />
           <Route path="models" element={<ModelsPage mode="manage" />} />
           <Route
@@ -174,6 +181,16 @@ function SignedInRoutes() {
               <Lazy>
                 <LogsPage />
               </Lazy>
+            }
+          />
+          <Route
+            path="users"
+            element={
+              <LocalUsersOnly>
+                <Lazy>
+                  <UsersPage />
+                </Lazy>
+              </LocalUsersOnly>
             }
           />
         </Route>

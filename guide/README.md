@@ -21,7 +21,7 @@ Every page of the guide, grouped by who it is for. The [front page](../README.md
 
 - [Run with Docker Compose](docker-compose.md): the quickest way to run it, on one machine.
 - [Hosting the image](hosting.md): the image, its settings, the https proxy and upgrades, on any container host.
-- [Sign-in and roles](sign-in.md): set up your OpenID Connect provider and the three roles.
+- [Sign-in and roles](sign-in.md): set up your OpenID Connect provider and the three roles, or sign in without one, with local users.
 - [Azure examples](azure.md): Microsoft Entra ID, Azure App Service and Azure Kubernetes Service.
 - [Database](database.md): set up PostgreSQL.
 
@@ -38,6 +38,7 @@ Every page of the guide, grouped by who it is for. The [front page](../README.md
 
 - [The default metamodel](../metamodel/default-metamodel.md): the element and relationship types and their standard properties, and the JSON Graph Format template.
 - Release notes: what each version brings. Read them before you upgrade.
+  - [0.78.0](releases/v0.78.0.md): Sign-in without an OpenID Connect provider (`OIDC_ENABLED=false`): the app keeps its own users, managed in Admin → Users, with a first `admin` from `LOCAL_ADMIN_PASSWORD`.
   - [0.77.0](releases/v0.77.0.md): AI agent connections no longer end after 7 days: they last until disconnected, unused for 30 days, or the user's access changes, with roles rechecked at the sign-in provider every 5 minutes.
   - [0.76.0](releases/v0.76.0.md): One layout for the details panel: round Copy link and Delete buttons, one collapsible Properties section in a shared order, Relationships collapsed, and a three-option Architecture state for elements.
   - [0.75.0](releases/v0.75.0.md): Admin → Logs shows the entries as text, one per line; `get_logs` masks user ids and client addresses for AI agents.

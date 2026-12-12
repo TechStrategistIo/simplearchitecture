@@ -406,6 +406,7 @@ describe('GET /api/me', () => {
       email: 'alex@example.com',
       roles: ['Modeller'],
       spaces: ['viewing', 'modelling'],
+      signIn: 'oidc',
     });
   });
 

@@ -4,7 +4,7 @@ For everyone with a role: how to find your way around SimpleArchitecture, open a
 
 ## Signing in and your role
 
-You sign in with your organisation's usual sign-in. SimpleArchitecture keeps no passwords of its own. What you can do depends on your role, which your organisation gives you at its sign-in provider:
+You sign in with your organisation's usual sign-in. SimpleArchitecture keeps no passwords of its own, unless your team runs it without a sign-in provider: then you sign in with a user name and password an Admin gave you, choose your own password the first time, and can change it from the account menu (**Change password**). What you can do depends on your role, which your organisation gives you at its sign-in provider:
 
 | Role     | Spaces                    | What you can do                                                |
 | -------- | ------------------------- | -------------------------------------------------------------- |

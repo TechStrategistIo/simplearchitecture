@@ -11,6 +11,24 @@ export {
   type Space,
   type SpacePingResponse,
 } from './auth.js';
+export {
+  maxDisplayNameLength,
+  maxPasswordLength,
+  maxUserNameLength,
+  minPasswordLength,
+  passwordProblem,
+  type ChangePasswordRequest,
+  type LocalSignInRequest,
+  type LocalSignInResult,
+  type LocalUser,
+  type LocalUserList,
+  type LocalUserResult,
+  type NewLocalUserRequest,
+  type ResetPasswordRequest,
+  type SignInMethod,
+  type SignInMethodResponse,
+  type UpdateLocalUserRequest,
+} from './users.js';
 export type {
   CountsByReasonAndType,
   FoldedEndRelationship,

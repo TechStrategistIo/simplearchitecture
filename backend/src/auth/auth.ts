@@ -1,5 +1,10 @@
 import cookie from '@fastify/cookie';
-import { roles, type ApiError, type Role } from '@simplearchitecture/shared';
+import {
+  roles,
+  type ApiError,
+  type Role,
+  type SignInMethodResponse,
+} from '@simplearchitecture/shared';
 import type {
   FastifyInstance,
   FastifyReply,
@@ -11,7 +16,9 @@ import type { Config } from '../config.js';
 import { escapeHtml } from '../html.js';
 import type { OAuthService, PendingConsent, RoleSource } from '../mcp-auth/oauth-service.js';
 import { rateLimit, RateLimiter, signInBusyPath, signInsPerMinute } from '../rate-limit.js';
+import type { LocalUserService } from '../users/user-service.js';
 import { enforceAccessOnAllRoutes } from './access.js';
+import { localAgentSignIn, localSignInRoutes } from './local-sign-in.js';
 import {
   needsInteraction,
   OidcProviderRefused,
@@ -26,9 +33,13 @@ import type { SessionStore, SessionUser } from './sessions.js';
 
 const loginStateMaxAgeSeconds = 10 * 60;
 
+/** How people sign in: with the OpenID Connect provider, or with local users (OIDC_ENABLED=false). */
+export type SignIn =
+  { method: 'oidc'; oidc: OidcClient } | { method: 'local'; users: LocalUserService };
+
 export interface AuthDependencies {
   config: Config;
-  oidc: OidcClient;
+  signIn: SignIn;
   sessions: SessionStore;
   now: () => number;
   /** Checks the access token on the MCP endpoint (see mcp-auth/). */
@@ -38,14 +49,21 @@ export interface AuthDependencies {
 }
 
 /**
- * Prepares the browser's way through the provider for an AI agent the user has just allowed: the
- * provider's address, and `commit`, which sets the sealed login state on the reply (only once the
- * request is used up). Throws when the provider can't be reached.
+ * What follows an AI agent's Allow, once the request is used up. With a provider: the browser goes
+ * to its `location`, and `commit` sets the sealed login state on the reply. With local users:
+ * `finish` makes the connection and gives where the browser goes back to the agent.
+ */
+export type AgentConfirmation =
+  { location: string; commit: () => void } | { finish: () => Promise<string> };
+
+/**
+ * Prepares what follows an AI agent's Allow (see AgentConfirmation). Throws when the provider
+ * can't be reached.
  */
 export type StartAgentSignIn = (
   reply: FastifyReply,
   pending: PendingConsent,
-) => Promise<{ location: string; commit: () => void }>;
+) => Promise<AgentConfirmation>;
 
 interface CookieNames {
   session: string;
@@ -181,7 +199,7 @@ export async function registerAuth(
   app: FastifyInstance,
   deps: AuthDependencies,
 ): Promise<{ startAgentSignIn: StartAgentSignIn }> {
-  const { config, oidc, sessions, now } = deps;
+  const { config, sessions, now } = deps;
   const names = cookieNames(config.COOKIE_SECURE);
   const cookieOptions = {
     httpOnly: true,
@@ -189,8 +207,7 @@ export async function registerAuth(
     secure: config.COOKIE_SECURE,
     path: '/',
   } as const;
-  const loginSealer = new Sealer(config.SESSION_SECRET, 'login-state');
-  const roleValues = roleClaimValues(config);
+  const signInMethod = deps.signIn.method;
   const webHome = `${config.WEB_ORIGIN}/`;
   // Fixed failure page on the web origin; nothing from the request goes into a redirect.
   const signInFailed = `${config.WEB_ORIGIN}/?signin=failed`;
@@ -224,6 +241,41 @@ export async function registerAuth(
   };
 
   enforceAccessOnAllRoutes(app, config.WEB_ORIGIN, loadSession, deps.mcpGuard);
+
+  // Nothing user-specific may be cached: `no-store` on every /auth, /oauth and /mcp response and
+  // every non-public /api response (including 401, 403 and 404), unless a route sets its own.
+  app.addHook('onSend', async (request, reply) => {
+    if (reply.hasHeader('cache-control')) return;
+    const isAuth = /^\/(auth|oauth|mcp)(\/|\?|$)/.test(request.url);
+    const isApi = /^\/api(\/|\?|$)/.test(request.url);
+    const isPublic = request.routeOptions.config.access === 'public';
+    if (isAuth || (isApi && !isPublic)) reply.header('cache-control', 'no-store');
+  });
+
+  // The sign-in page asks which form to show before anyone is signed in.
+  app.get<{ Reply: SignInMethodResponse }>(
+    '/api/sign-in-method',
+    { config: { access: 'public' } },
+    () => ({ method: signInMethod }),
+  );
+
+  if (deps.signIn.method === 'local') {
+    await app.register(
+      localSignInRoutes({
+        config,
+        users: deps.signIn.users,
+        sessions,
+        now,
+        sessionCookie: names.session,
+        cookieOptions,
+        signInLimit,
+      }),
+    );
+    return { startAgentSignIn: localAgentSignIn(deps.signIn.users, deps.oauth) };
+  }
+  const { oidc } = deps.signIn;
+  const loginSealer = new Sealer(config.SESSION_SECRET, 'login-state');
+  const roleValues = roleClaimValues(config);
 
   /**
    * An AI agent's consent goes through the provider once more, asking for a refresh token
@@ -288,16 +340,6 @@ export async function registerAuth(
     });
     return reply.redirect(location, 302);
   };
-
-  // Nothing user-specific may be cached: `no-store` on every /auth, /oauth and /mcp response and
-  // every non-public /api response (including 401, 403 and 404), unless a route sets its own.
-  app.addHook('onSend', async (request, reply) => {
-    if (reply.hasHeader('cache-control')) return;
-    const isAuth = /^\/(auth|oauth|mcp)(\/|\?|$)/.test(request.url);
-    const isApi = /^\/api(\/|\?|$)/.test(request.url);
-    const isPublic = request.routeOptions.config.access === 'public';
-    if (isAuth || (isApi && !isPublic)) reply.header('cache-control', 'no-store');
-  });
 
   await app.register(async (auth) => {
     // A sign-out form posts an empty urlencoded body. Accept and ignore it, here only.

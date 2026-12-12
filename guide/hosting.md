@@ -7,7 +7,7 @@ For hosts: how to run the SimpleArchitecture image on any container host, such a
 SimpleArchitecture is one container image: the API, which also serves the web app, so everything shares one address. Next to it you need:
 
 - a PostgreSQL database (see [Database](database.md));
-- an OpenID Connect provider for sign-in (see [Sign-in and roles](sign-in.md));
+- an OpenID Connect provider for sign-in, or the app's own local users instead (see [Sign-in and roles](sign-in.md));
 - an https proxy or ingress in front of the container. The host's own (App Service, Container Apps, a Kubernetes ingress) is fine.
 
 ## Pull the image
@@ -43,6 +43,8 @@ The image reads **ten settings, all required**. Set them as environment variable
 How to get the provider's values is in [Sign-in and roles](sign-in.md), and for Microsoft Entra ID in [Azure examples](azure.md#microsoft-entra-id).
 
 If one of the ten is missing or invalid, the container refuses to start. Its log names the settings that are wrong, never their values. Other settings aren't read.
+
+**Without a provider** (`OIDC_ENABLED=false`, see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)), the image reads `APP_DOMAIN`, `DATABASE_URL`, `SESSION_SECRET` and `OIDC_ENABLED`, all required, and `LOCAL_ADMIN_PASSWORD` (secret) for the first start. The `OIDC_*` settings are not read.
 
 **Optional settings,** for hosts that need them; a standard host sets none:
 
