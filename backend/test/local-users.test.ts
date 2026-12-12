@@ -141,6 +141,44 @@ describe('the settings with OIDC_ENABLED=false', () => {
     expect(ignoredSettings({ ...production, LOCAL_ADMIN_PASSWORD: firstPassword })).toEqual([]);
   });
 
+  it('takes the empty values Docker Compose passes for the settings left out', () => {
+    const oidcNames = [
+      'OIDC_ISSUER',
+      'OIDC_CLIENT_ID',
+      'OIDC_CLIENT_SECRET',
+      'OIDC_ROLES_CLAIM',
+      'OIDC_ROLE_ADMIN',
+      'OIDC_ROLE_MODELLER',
+      'OIDC_ROLE_VIEWER',
+    ];
+    const local = {
+      ...production,
+      LOCAL_ADMIN_PASSWORD: firstPassword,
+      ...Object.fromEntries(oidcNames.map((name) => [name, ''])),
+    };
+    expect(loadConfig(local).OIDC_ENABLED).toBe(false);
+    expect(ignoredSettings(local)).toEqual([]);
+
+    const withProvider = {
+      ...production,
+      OIDC_ENABLED: '',
+      LOCAL_ADMIN_PASSWORD: '',
+      OIDC_ISSUER: 'https://idp.example.test/tenant-a',
+      OIDC_CLIENT_ID: 'made-up-client',
+      OIDC_CLIENT_SECRET: 'made-up-client-secret',
+      OIDC_ROLES_CLAIM: 'roles',
+      OIDC_ROLE_ADMIN: 'Admin',
+      OIDC_ROLE_MODELLER: 'Modeller',
+      OIDC_ROLE_VIEWER: 'Viewer',
+    };
+    expect(loadConfig(withProvider).OIDC_ENABLED).toBe(true);
+    expect(ignoredSettings(withProvider)).toEqual([]);
+    // A provider setting left out is named by the app, as Compose no longer stops for it.
+    expect(() => loadConfig({ ...withProvider, OIDC_ISSUER: '' })).toThrow(
+      /is required[\s\S]*OIDC_ISSUER/,
+    );
+  });
+
   it('reads LOCAL_ADMIN_PASSWORD, and refuses a short one or the user name', () => {
     expect(
       loadConfig({ ...production, LOCAL_ADMIN_PASSWORD: firstPassword }).LOCAL_ADMIN_PASSWORD,

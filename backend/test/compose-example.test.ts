@@ -19,13 +19,26 @@ function service(name: string): string {
   return next === -1 ? rest : rest.slice(0, next + 1);
 }
 
-/** The settings in example.env, by name. */
-const settings = new Map(
-  example
-    .split('\n')
-    .filter((line) => /^[A-Z_]+=/.test(line))
-    .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
-);
+/** The settings in example.env, by name: those to fill in, or (`commented`) those to switch on. */
+function settingsIn(commented: boolean): Map<string, string> {
+  const prefix = commented ? '# ' : '';
+  return new Map(
+    example
+      .split('\n')
+      .filter((line) => new RegExp(`^${prefix}[A-Z_]+=`).test(line))
+      .map((line) => line.slice(prefix.length))
+      .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
+  );
+}
+const settings = settingsIn(false);
+const switches = settingsIn(true);
+
+/** Sign-in: the provider's settings, or local users. The app checks whichever is used. */
+const signInSettings = [
+  'OIDC_ENABLED',
+  'LOCAL_ADMIN_PASSWORD',
+  ...productionSettings.filter((name) => name.startsWith('OIDC_')),
+];
 
 describe('the Docker Compose example', () => {
   it('runs the published image at a version from the settings, never latest', () => {
@@ -35,14 +48,17 @@ describe('the Docker Compose example', () => {
     expect(compose).not.toMatch(/:latest\b/);
   });
 
-  it('gives the app exactly the settings the image reads, each required from the settings file', () => {
+  it('gives the app exactly the settings the image reads: the sign-in ones optional, the rest required', () => {
     const app = service('app');
     const block = app.slice(app.indexOf('environment:'), app.indexOf('healthcheck:'));
     const names = [...block.matchAll(/^ {6}([A-Z_]+):/gm)].map((match) => match[1]);
-    expect(names.sort()).toEqual([...productionSettings].sort());
-    for (const name of productionSettings.filter((name) => name !== 'DATABASE_URL')) {
+    expect(names.sort()).toEqual([...new Set([...productionSettings, ...signInSettings])].sort());
+    for (const name of productionSettings) {
+      if (name === 'DATABASE_URL' || signInSettings.includes(name)) continue;
       expect(block).toContain(`${name}: \${${name}:?Set ${name} in .env}`);
     }
+    // Left out, or empty, a sign-in setting is not set: the app names any that is missing.
+    for (const name of signInSettings) expect(block).toContain(`${name}: \${${name}:-}`);
     // The database is reached by its service name, with the password from .env, without TLS: the
     // one plain connection the app allows besides localhost.
     expect(block).toContain(
@@ -52,8 +68,14 @@ describe('the Docker Compose example', () => {
 
   it('has every variable it uses in example.env, as a placeholder with no value', () => {
     const used = new Set([...compose.matchAll(/\$\{([A-Z_]+)/g)].map((match) => match[1]));
-    expect([...settings.keys()].sort()).toEqual([...used].sort());
+    expect([...settings.keys(), ...switches.keys()].sort()).toEqual([...used].sort());
     for (const [name, value] of settings) expect(value, name).toMatch(/^<[^<>]+>$/);
+  });
+
+  it('offers sign-in without a provider as two lines to switch on', () => {
+    expect([...switches.keys()]).toEqual(['OIDC_ENABLED', 'LOCAL_ADMIN_PASSWORD']);
+    expect(switches.get('OIDC_ENABLED')).toBe('false');
+    expect(switches.get('LOCAL_ADMIN_PASSWORD')).toMatch(/^<[^<>]+>$/);
   });
 
   it('runs PostgreSQL 17 on a named volume, the image the container test and CI use', () => {

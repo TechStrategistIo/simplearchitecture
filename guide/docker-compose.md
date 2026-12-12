@@ -12,7 +12,7 @@ For hosts: the quickest way to run SimpleArchitecture, with its own PostgreSQL 1
 
 The repository's `deploy/compose/` folder holds `compose.yaml` and `example.env`. Copy that folder to the server, then:
 
-1. Copy `example.env` to `.env` in the folder and fill in every value: the image version, the port, `APP_DOMAIN`, a database password, and your own OpenID Connect provider's settings. Keep `.env` private: it holds the secrets. What each app setting means is in [Hosting the image](hosting.md#settings).
+1. Copy `example.env` to `.env` in the folder and fill in every value: the image version, the port, `APP_DOMAIN`, a database password, and your own OpenID Connect provider's settings (or, without a provider, see [Without a provider](#without-a-provider)). Keep `.env` private: it holds the secrets. What each app setting means is in [Hosting the image](hosting.md#settings).
 2. Register `https://<APP_DOMAIN>/auth/callback` as the redirect address with your provider.
 3. Start it:
 
@@ -39,22 +39,17 @@ Then open `https://<APP_DOMAIN>` and sign in. To try it with made-up data, impor
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`                           | Your provider's issuer, client id and client secret                                                                       |
 | `SESSION_SECRET`                                                                | At least 32 random characters, not the client secret: `openssl rand -base64 48`                                           |
 | `OIDC_ROLES_CLAIM`, `OIDC_ROLE_ADMIN`, `OIDC_ROLE_MODELLER`, `OIDC_ROLE_VIEWER` | The ID token claim that holds the roles, and the value in it for each role                                                |
+| `OIDC_ENABLED`, `LOCAL_ADMIN_PASSWORD`                                          | Commented out. Only for sign-in without a provider: see [Without a provider](#without-a-provider)                         |
 
-Write each value without quotes, and with no comment after it. Compose stops with a message naming any setting that is missing. The app's `DATABASE_URL` is built from `POSTGRES_PASSWORD`; nothing secret is in `compose.yaml`.
+Write each value without quotes, and with no comment after it. Compose stops with a message naming any other setting that is missing. The sign-in settings are optional to Compose, because a team without a provider leaves them out: the app checks them instead. If one it needs is missing, the app doesn't start, and `docker compose logs app` names it. The app's `DATABASE_URL` is built from `POSTGRES_PASSWORD`; nothing secret is in `compose.yaml`.
 
 ### Without a provider
 
-To let the app keep its own users instead (see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)):
+To let the app keep its own users instead of using a provider (see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)), no change to `compose.yaml` is needed:
 
-1. In `compose.yaml`, under the app's `environment:`, replace the eight `OIDC_` lines with these two:
-
-   ```yaml
-   OIDC_ENABLED: 'false'
-   LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
-   ```
-
-2. In `.env`, leave out the `OIDC_` settings and add `LOCAL_ADMIN_PASSWORD=` with a first password for the user `admin`, 12 characters or more.
-3. Start it, sign in as `admin` with that password and choose a new one. Then remove `LOCAL_ADMIN_PASSWORD` from `.env` and start it again.
+1. In `.env`, delete the `OIDC_` lines, and remove the `#` before `OIDC_ENABLED=false` and `LOCAL_ADMIN_PASSWORD=` at the end. Give `LOCAL_ADMIN_PASSWORD` a first password for the user `admin`, 12 characters or more.
+2. Start it, sign in as `admin` with that password and choose a new one.
+3. Delete the `LOCAL_ADMIN_PASSWORD` line from `.env` and run `docker compose up -d` again.
 
 ## How it runs
 
