@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Role } from '@simplearchitecture/shared';
 
 export interface SessionUser {
-  /** The provider's stable user id: `oid` (Entra's object id), falling back to `sub`. */
+  /** The provider's stable user id (`oid`, Entra's object id, falling back to `sub`), or a local user's id. */
   id: string;
   name: string;
   email: string | null;
@@ -40,6 +40,8 @@ export interface SessionStore {
   touch(id: string): Promise<Session | undefined>;
   /** Ends a session and returns it, if it existed. */
   destroy(id: string): Promise<Session | undefined>;
+  /** Ends every session of a user but `keepSessionId`, so a change to their account applies at once. */
+  destroyForUser(userId: string, keepSessionId?: string): Promise<number>;
   /** Stops any background work (the clean-up timer). */
   close(): Promise<void>;
 }

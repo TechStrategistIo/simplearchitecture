@@ -10,11 +10,11 @@ import Fastify, {
 import helmet from 'helmet';
 import type { AboutResponse } from '@simplearchitecture/shared';
 import { AboutService, loadAbout } from './about/about-service.js';
-import { providerRoles, registerAuth } from './auth/auth.js';
+import { providerRoles, registerAuth, type SignIn } from './auth/auth.js';
 import { OidcClient } from './auth/oidc.js';
 import { PostgresSessionStore } from './auth/postgres-sessions.js';
 import { defaultSessionTimeouts, type SessionTimeouts } from './auth/sessions.js';
-import { oidcClientAuth, type Config } from './config.js';
+import { ConfigError, oidcClientAuth, type Config } from './config.js';
 import { DatabaseService } from './db/service.js';
 import { errorBody } from './errors.js';
 import { loadOefMapping, type OefMapping } from './oef/mapping-config.js';
@@ -48,6 +48,9 @@ import { mcpRoutes } from './routes/mcp.js';
 import { agentRoutes } from './routes/agents.js';
 import { oauthRoutes } from './routes/oauth.js';
 import { logRoutes } from './routes/logs.js';
+import { userRoutes } from './routes/users.js';
+import { LocalUserService } from './users/user-service.js';
+import type { PasswordCost } from './users/password.js';
 import { AppLogSink } from './logs/log-sink.js';
 import { LogService } from './logs/log-service.js';
 
@@ -84,6 +87,8 @@ export interface AppOptions {
    * on the app's database; `false` keeps none (the logs still go to standard output).
    */
   appLogs?: AppLogSink | false;
+  /** Tests only: a cheaper password hash for local users. */
+  passwordCost?: PasswordCost;
 }
 
 /**
@@ -297,23 +302,58 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     });
   }
 
-  const oidc = new OidcClient({
-    issuer: options.oidcIssuer ?? config.OIDC_ISSUER,
-    clientId: config.OIDC_CLIENT_ID,
-    clientAuth: oidcClientAuth(config),
-    redirectUri: config.AUTH_REDIRECT_URI,
-    allowInsecureRequests: options.allowInsecureOidcRequests ?? false,
-  });
+  const timeouts = options.sessionTimeouts ?? defaultSessionTimeouts;
+  const sessions = new PostgresSessionStore(db, { timeouts, now, log: app.log });
+
+  // How people sign in: the OpenID Connect provider, or local users (OIDC_ENABLED=false), whose
+  // first user, `admin`, is made here from LOCAL_ADMIN_PASSWORD.
+  let signIn: SignIn;
+  if (config.OIDC_ENABLED) {
+    const issuer = options.oidcIssuer ?? config.OIDC_ISSUER;
+    if (issuer === undefined || config.OIDC_CLIENT_ID === undefined) {
+      throw new ConfigError('OIDC_ISSUER and OIDC_CLIENT_ID are required');
+    }
+    signIn = {
+      method: 'oidc',
+      oidc: new OidcClient({
+        issuer,
+        clientId: config.OIDC_CLIENT_ID,
+        clientAuth: oidcClientAuth(config),
+        redirectUri: config.AUTH_REDIRECT_URI,
+        allowInsecureRequests: options.allowInsecureOidcRequests ?? false,
+      }),
+    };
+  } else {
+    const users = new LocalUserService({
+      db,
+      sessions,
+      now,
+      ...(options.passwordCost === undefined ? {} : { passwordCost: options.passwordCost }),
+    });
+    const setup = await users.ensureDefaultAdmin(config.LOCAL_ADMIN_PASSWORD);
+    if (setup === 'created') {
+      app.log.warn(
+        { audit: 'default-admin-created' },
+        'local sign-in: created the user "admin" with LOCAL_ADMIN_PASSWORD; its first sign-in chooses a new password',
+      );
+    } else if (config.LOCAL_ADMIN_PASSWORD !== undefined) {
+      app.log.info(
+        'local sign-in: LOCAL_ADMIN_PASSWORD is not used (there are users) and can be removed',
+      );
+    }
+    signIn = { method: 'local', users };
+  }
 
   // AI agents (MCP) connect through the app's own OAuth server. The user's roles are read again
-  // from the sign-in provider while an agent is connected.
+  // while an agent is connected: from the sign-in provider, or from the local users.
   const oauth = new OAuthService({
     db,
     webOrigin: config.WEB_ORIGIN,
     now,
     log: app.log,
     sessionSecret: config.SESSION_SECRET,
-    provider: providerRoles(oidc, config),
+    provider:
+      signIn.method === 'oidc' ? providerRoles(signIn.oidc, config) : signIn.users.roleSource(),
   });
   oauth.startSweeping();
   app.addHook('onClose', () => {
@@ -321,13 +361,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   });
 
   // 3. Auth: sessions, the CSRF check and the access guard on every route, and /auth/*.
-  const timeouts = options.sessionTimeouts ?? defaultSessionTimeouts;
-  const sessions = new PostgresSessionStore(db, { timeouts, now, log: app.log });
   sessions.startSweeping();
   app.addHook('onClose', () => sessions.close());
   const { startAgentSignIn } = await registerAuth(app, {
     config,
-    oidc,
+    signIn,
     sessions,
     now,
     mcpGuard: mcpTokenGuard(oauth, now),
@@ -339,7 +377,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const about = options.about ?? loadAbout({ nodeEnv: config.NODE_ENV });
   app.log.info(about, 'code version');
   await app.register(aboutRoutes(new AboutService(about)));
-  await app.register(meRoutes);
+  await app.register(meRoutes(signIn.method));
+  if (signIn.method === 'local') await app.register(userRoutes(signIn.users, now));
   await app.register(spaceRoutes);
   // One upload budget per user across all upload routes (see rate-limit.ts).
   const uploads = uploadLimit(now);

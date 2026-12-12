@@ -26,7 +26,7 @@ export function AdminHelp() {
   return (
     <SpaceHelpPage
       space="admin"
-      lead="Admin holds the pages that manage the installation: Models, Properties, Database, Branding, Connected apps and Logs."
+      lead="Admin holds the pages that manage the installation: Models, Properties, Users (without a sign-in provider), Database, Branding, Connected apps and Logs."
       pointer={pointer}
       keysIntro={
         <p>
@@ -38,8 +38,14 @@ export function AdminHelp() {
         <>
           <h3>People and roles</h3>
           <p>
-            People and their roles aren&apos;t managed in the app. They come from your
-            organisation&apos;s sign-in provider.
+            With a sign-in provider, people and their roles aren&apos;t managed in the app. They
+            come from your organisation&apos;s sign-in provider.
+          </p>
+          <p>
+            Without one, <b>Users</b> lists who can sign in. Add a person with a role and a first
+            password, which they change at their first sign-in. Change their role, turn their
+            sign-in off, set a new first password, or remove them. A change to someone&apos;s role
+            or sign-in signs them out at once. There is always at least one enabled Admin.
           </p>
 
           <h3>Models</h3>

@@ -1,4 +1,6 @@
-/** The app's roles, read from the ID token claim named by OIDC_ROLES_CLAIM. */
+import type { SignInMethod } from './users.js';
+
+/** The app's roles: from the ID token claim named by OIDC_ROLES_CLAIM, or set per local user. */
 export const roles = ['Admin', 'Modeller', 'Viewer'] as const;
 export type Role = (typeof roles)[number];
 
@@ -47,6 +49,8 @@ export interface MeResponse {
   roles: Role[];
   /** Spaces the user may use, derived from `roles`. */
   spaces: Space[];
+  /** How the user signed in: `local` users can change their password in the app. */
+  signIn: SignInMethod;
 }
 
 /** Response body of the placeholder `GET /api/<space>/ping` endpoints. */

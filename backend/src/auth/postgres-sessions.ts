@@ -116,6 +116,16 @@ export class PostgresSessionStore implements SessionStore {
     };
   }
 
+  async destroyForUser(userId: string, keepSessionId?: string): Promise<number> {
+    const [result] = await this.#db.query<{ count: number }>(
+      `with removed as (
+         delete from sessions where user_data->>'id' = $1 and id_hash <> $2 returning 1
+       ) select count(*)::int as count from removed`,
+      [userId, keepSessionId === undefined ? '' : hashOf(keepSessionId)],
+    );
+    return result?.count ?? 0;
+  }
+
   /** Removes every expired session. Returns how many. */
   async sweep(): Promise<number> {
     const [result] = await this.#db.query<{ count: number }>(

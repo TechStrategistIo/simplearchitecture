@@ -5,7 +5,7 @@ For hosts: the quickest way to run SimpleArchitecture, with its own PostgreSQL 1
 ## What you need
 
 - A machine with Docker and Docker Compose.
-- Your own OpenID Connect provider that can send roles or groups in the ID token. No provider is included. See [Sign-in and roles](sign-in.md).
+- Your own OpenID Connect provider that can send roles or groups in the ID token. No provider is included. See [Sign-in and roles](sign-in.md). Without a provider, the app can keep its own users instead: see [Without a provider](#without-a-provider).
 - A domain name for the app, and an https proxy on the machine, such as Caddy or nginx. The app expects to be served at `https://<APP_DOMAIN>`.
 
 ## Set it up
@@ -41,6 +41,20 @@ Then open `https://<APP_DOMAIN>` and sign in. To try it with made-up data, impor
 | `OIDC_ROLES_CLAIM`, `OIDC_ROLE_ADMIN`, `OIDC_ROLE_MODELLER`, `OIDC_ROLE_VIEWER` | The ID token claim that holds the roles, and the value in it for each role                                                |
 
 Write each value without quotes, and with no comment after it. Compose stops with a message naming any setting that is missing. The app's `DATABASE_URL` is built from `POSTGRES_PASSWORD`; nothing secret is in `compose.yaml`.
+
+### Without a provider
+
+To let the app keep its own users instead (see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)):
+
+1. In `compose.yaml`, under the app's `environment:`, replace the eight `OIDC_` lines with these two:
+
+   ```yaml
+   OIDC_ENABLED: 'false'
+   LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
+   ```
+
+2. In `.env`, leave out the `OIDC_` settings and add `LOCAL_ADMIN_PASSWORD=` with a first password for the user `admin`, 12 characters or more.
+3. Start it, sign in as `admin` with that password and choose a new one. Then remove `LOCAL_ADMIN_PASSWORD` from `.env` and start it again.
 
 ## How it runs
 

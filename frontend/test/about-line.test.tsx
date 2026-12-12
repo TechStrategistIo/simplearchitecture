@@ -67,7 +67,8 @@ describe('the code version in the account menu', () => {
     const fetchMock = stubApi(() => apiError(401, 'Unauthorized'), madeUpAbout);
     renderAt('/viewing');
     await screen.findByRole('link', { name: 'Sign in' });
-    expect(requests(fetchMock)).toEqual(['GET /api/me']);
+    // Only who is signed in, and which sign-in to show.
+    expect(requests(fetchMock)).toEqual(['GET /api/me', 'GET /api/sign-in-method']);
     expect(document.querySelector('.about-line')).toBeNull();
   });
 

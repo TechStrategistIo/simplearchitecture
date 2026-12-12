@@ -1,8 +1,8 @@
 # The Admin space
 
-For Admins: what each Admin page does. The pages are listed at the top of the Admin space: Models, Properties, Database, Branding, Connected apps and Logs.
+For Admins: what each Admin page does. The pages are listed at the top of the Admin space: Models, Properties, Users (only without a sign-in provider), Database, Branding, Connected apps and Logs.
 
-People and their roles aren't managed here. They come from your organisation's sign-in provider: see [Sign-in and roles](sign-in.md).
+With a sign-in provider, people and their roles aren't managed here: they come from the provider. See [Sign-in and roles](sign-in.md).
 
 ## Models
 
@@ -39,6 +39,17 @@ The connection is set by the host, in `DATABASE_URL`, and can't be changed here.
 The preview shows the header in Light and Dark and the browser tab with your changes before you save. Each change is recorded in the audit trail, by the names of the settings changed only.
 
 Element types, states and status colours never change with branding.
+
+## Users
+
+**Admin → Users** is there only when the app signs people in without a provider (`OIDC_ENABLED=false`, see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)). It lists who can sign in, with their role and status.
+
+- **Add user**: a name, a user name to sign in with (such as their email address), an optional email, a role and a first password. Give the first password to the person in person or by phone; they choose their own at their first sign-in.
+- **Edit** (the pencil): change the name, email or role, or turn **Can sign in** off. A new role, or turning sign-in off, signs the person out at once.
+- **New password** (the lock): sets a new first password, for someone who has forgotten theirs. It signs them out and unlocks the account if it was locked after too many wrong passwords.
+- **Remove** (the bin): the person can't sign in again. Models and changes keep the name they were made under.
+
+There is always at least one enabled Admin, and you can't turn off or remove your own account. Change your own password from the account menu: **Change password**.
 
 ## Connected apps
 

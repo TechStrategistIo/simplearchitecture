@@ -952,3 +952,16 @@ th[aria-sort] .sort {
   padding-left: 2ch;
   text-indent: -2ch;
 }
+
+/* Admin → Users (local users only). */
+.users-table .name-cell small {
+  display: block;
+}
+
+.users-table tr.is-disabled td:not(.act) {
+  color: var(--text-muted);
+}
+
+.user-dialog .field + .field {
+  margin-top: 12px;
+}
