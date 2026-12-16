@@ -14,9 +14,9 @@
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
     "@fastify/helmet": "^13.2.1",
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "fast-xml-parser": "^5.12.1",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.9",
     "helmet": "^8.3.0",
     "openid-client": "^6.9.1",
     "pg": "^8.23.1",
