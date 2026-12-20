@@ -1,6 +1,18 @@
 # Database
 
-For hosts: how to set up the PostgreSQL database SimpleArchitecture keeps everything in: models, views, sessions, settings and the audit trail. [Run with Docker Compose](docker-compose.md) sets one up for you; this page is for a database of your own, such as Azure Database for PostgreSQL.
+For hosts and infrastructure teams: what SimpleArchitecture needs from its PostgreSQL database, which keeps everything: models, views, sessions, settings and the audit trail. Provide it as your own standards say; [Run with Docker Compose](docker-compose.md) sets one up for you.
+
+## Requirements
+
+- **PostgreSQL 17**, the version the tests and Docker Compose use. No extensions are needed.
+- **One database, `UTF8`, owned by the app's role.** The app creates and updates its own tables at start (see [Migrations](#4-migrations)), so its role must own the database. It needs no other rights: not a superuser, and no rights to create databases or roles.
+- **TLS with a certificate from a public certificate authority**, as on Azure Database for PostgreSQL and other managed services. The app verifies the certificate and the host name, and doesn't support a private certificate authority. A plain connection is allowed only on the same machine or to a host with a one-word name (see [Set `DATABASE_URL`](#3-set-database_url)).
+- **Sign-in** with a password, or on Azure with Entra ID (see [Azure examples](azure.md#database-sign-in-with-entra-id-instead-of-a-password)).
+- **Connections:** at most 5 per running container, plus one short-lived connection for **Test connection** in the Admin space.
+- **Network:** the container host can reach the server on its PostgreSQL port (usually 5432).
+- **Backups**, with a tested restore, and one before every upgrade: there is no downgrade.
+
+The steps below are an example for a server of your own. A managed service or a database team's standard setup is fine as long as it meets the requirements.
 
 ## 1. Create the role and the database
 
