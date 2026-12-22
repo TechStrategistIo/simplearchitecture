@@ -38,6 +38,7 @@ Every page of the guide, grouped by who it is for. The [front page](../README.md
 
 - [The default metamodel](../metamodel/default-metamodel.md): the element and relationship types and their standard properties, and the JSON Graph Format template.
 - Release notes: what each version brings. Read them before you upgrade.
+  - [0.79.0](releases/v0.79.0.md): Autonomous AI agents with a Microsoft Entra Agent ID (or another service principal) can use the MCP server, with roles checked live at Microsoft Graph and Block in Admin → Connected apps.
   - [0.78.0](releases/v0.78.0.md): Sign-in without an OpenID Connect provider (`OIDC_ENABLED=false`): the app keeps its own users, managed in Admin → Users, with a first `admin` from `LOCAL_ADMIN_PASSWORD`.
   - [0.77.0](releases/v0.77.0.md): AI agent connections no longer end after 7 days: they last until disconnected, unused for 30 days, or the user's access changes, with roles rechecked at the sign-in provider every 5 minutes.
   - [0.76.0](releases/v0.76.0.md): One layout for the details panel: round Copy link and Delete buttons, one collapsible Properties section in a shared order, Relationships collapsed, and a three-option Architecture state for elements.

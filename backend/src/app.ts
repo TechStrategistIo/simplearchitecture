@@ -10,7 +10,7 @@ import Fastify, {
 import helmet from 'helmet';
 import type { AboutResponse } from '@simplearchitecture/shared';
 import { AboutService, loadAbout } from './about/about-service.js';
-import { providerRoles, registerAuth, type SignIn } from './auth/auth.js';
+import { providerRoles, registerAuth, roleClaimValues, type SignIn } from './auth/auth.js';
 import { OidcClient } from './auth/oidc.js';
 import { PostgresSessionStore } from './auth/postgres-sessions.js';
 import { defaultSessionTimeouts, type SessionTimeouts } from './auth/sessions.js';
@@ -40,6 +40,8 @@ import type { ModelStore } from './storage/model-store.js';
 import { PostgresModelStore } from './storage/postgres-model-store.js';
 import { ModelService } from './models/model-service.js';
 import { newModelLimit, uploadLimit } from './rate-limit.js';
+import { AgentService, type EntraAgents } from './mcp-auth/agent-service.js';
+import { EntraGraph, graphBaseFor, graphScope } from './mcp-auth/entra-graph.js';
 import { mcpTokenGuard } from './mcp-auth/guard.js';
 import { OAuthService } from './mcp-auth/oauth-service.js';
 import { McpReadService } from './mcp/read-service.js';
@@ -54,6 +56,39 @@ import type { PasswordCost } from './users/password.js';
 import { AppLogSink } from './logs/log-sink.js';
 import { LogService } from './logs/log-service.js';
 
+/**
+ * What autonomous agents need when people sign in with Entra ID: `{ entra }`, or nothing (no
+ * agents) for any other provider.
+ */
+function entraAgents(
+  oidc: OidcClient,
+  config: Config,
+  options: AppOptions,
+  now: () => number,
+): { entra: EntraAgents } | Record<string, never> {
+  const issuer = options.oidcIssuer ?? config.OIDC_ISSUER;
+  const clientId = config.OIDC_CLIENT_ID;
+  if (issuer === undefined || clientId === undefined) return {};
+  const graphBase = options.graphBase ?? graphBaseFor(issuer);
+  if (graphBase === undefined) return {};
+  const scope = graphScope(graphBase);
+  return {
+    entra: {
+      issuer,
+      clientId,
+      jwksUri: () => oidc.jwksUri(),
+      directory: new EntraGraph({
+        graphBase,
+        clientId,
+        token: () => oidc.clientCredentials(scope),
+        now,
+        ...(options.graphFetch === undefined ? {} : { fetch: options.graphFetch }),
+      }),
+      roleValues: roleClaimValues(config),
+    },
+  };
+}
+
 /** How long one request may take in all, body included. */
 export const requestTimeoutMs = 120_000;
 
@@ -62,6 +97,13 @@ export interface AppOptions {
   oidcIssuer?: string;
   /** Tests only: allow plain-HTTP calls to a local mock provider. */
   allowInsecureOidcRequests?: boolean;
+  /**
+   * Tests only: Microsoft Graph's address for a mock provider, whose issuer isn't Entra ID's, so
+   * autonomous agents are accepted. Without it, Graph's address follows from OIDC_ISSUER.
+   */
+  graphBase?: string;
+  /** Tests only: a fake Microsoft Graph. */
+  graphFetch?: typeof fetch;
   sessionTimeouts?: SessionTimeouts;
   /** Clock, for tests of the session timeouts. */
   now?: () => number;
@@ -360,6 +402,20 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     oauth.close();
   });
 
+  // Autonomous agents (an Entra Agent ID, or another service principal with client credentials)
+  // call /mcp with Entra's own tokens: only when people sign in with Entra ID. Each is checked at
+  // Microsoft Graph, with the app's own client credentials (see mcp-auth/agent-service.ts).
+  const agents = new AgentService({
+    db,
+    now,
+    log: app.log,
+    ...(signIn.method === 'oidc' ? entraAgents(signIn.oidc, config, options, now) : {}),
+  });
+  agents.startSweeping();
+  app.addHook('onClose', () => {
+    agents.close();
+  });
+
   // 3. Auth: sessions, the CSRF check and the access guard on every route, and /auth/*.
   sessions.startSweeping();
   app.addHook('onClose', () => sessions.close());
@@ -368,7 +424,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     signIn,
     sessions,
     now,
-    mcpGuard: mcpTokenGuard(oauth, now),
+    mcpGuard: mcpTokenGuard(oauth, now, agents),
     oauth,
   });
 
@@ -410,7 +466,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
       now,
     }),
   );
-  await app.register(agentRoutes(oauth, startAgentSignIn));
+  await app.register(agentRoutes(oauth, startAgentSignIn, agents));
   await app.register(
     mcpRoutes({
       service: new McpReadService(modelStore, properties, views),

@@ -29,6 +29,10 @@ export const maxRoleStalenessMs = 60 * 60 * 1000;
 export const roleCheckLeaseMs = 60 * 1000;
 /** A registered client that has no connection and hasn't been used for this long is removed. */
 export const unusedClientLifetimeMs = 30 * 24 * 60 * 60 * 1000;
+/** An autonomous agent that isn't blocked and hasn't called for this long is removed. */
+export const unusedAgentLifetimeMs = 30 * 24 * 60 * 60 * 1000;
+/** An autonomous agent's existence and roles are read again from Microsoft Graph when this much older. */
+export const agentCheckIntervalMs = 60 * 1000;
 /**
  * A client that never got a token is removed this long after it registered: long enough to sign
  * in and allow it (claude.ai registers a new client for every connection), short enough that

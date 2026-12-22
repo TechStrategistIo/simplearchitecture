@@ -1,7 +1,7 @@
 {
   "name": "@simplearchitecture/backend",
   "private": true,
-  "version": "0.78.0",
+  "version": "0.79.0",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {
@@ -12,12 +12,13 @@
     "db:migrate": "tsx --env-file-if-exists=../.env src/db/migrate-cli.ts"
   },
   "dependencies": {
-    "@fastify/cookie": "^11.1.5",
+    "@fastify/cookie": "^11.1.6",
     "@fastify/helmet": "^13.2.1",
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "fast-xml-parser": "^5.12.1",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "helmet": "^9.0.0",
+    "jose": "^6.3.1",
     "openid-client": "^6.9.1",
     "pg": "^8.23.1",
     "zod": "^4.6.7"

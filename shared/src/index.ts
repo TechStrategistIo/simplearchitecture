@@ -494,6 +494,10 @@ export type {
   AgentDecision,
   AgentDecisionResult,
   AgentRequest,
+  AutonomousAgent,
+  AutonomousAgentBlock,
+  AutonomousAgentList,
+  AutonomousAgentState,
   ConnectedApp,
   ConnectedAppList,
 } from './agents.js';

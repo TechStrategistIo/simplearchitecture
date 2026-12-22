@@ -168,12 +168,13 @@ export interface ChangeOptions {
   via?: AuditVia;
 }
 
-/** A change an AI agent made through MCP for the user (the actor). Ids only, never content. */
-export interface AuditVia {
-  kind: 'mcp';
-  clientId: string;
-  connectionId: string;
-}
+/**
+ * A change made through MCP: by an AI agent for the user (the actor), or by an autonomous agent
+ * (the actor is the agent itself). Ids only, never content.
+ */
+export type AuditVia =
+  | { kind: 'mcp'; clientId: string; connectionId: string }
+  | { kind: 'mcp-agent'; agentId: string; appId: string };
 
 /**
  * A view as stored: its summary and contents, element and relationship ids in model order, the
