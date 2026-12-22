@@ -101,6 +101,8 @@ const agentAccess: Record<string, Level> = {
   'DELETE /api/admin/agents/:id': 'admin',
   'DELETE /api/admin/agents/users/:userId': 'admin',
   'DELETE /api/admin/agents': 'admin',
+  'GET /api/admin/autonomous-agents': 'admin',
+  'POST /api/admin/autonomous-agents/:id': 'admin',
 };
 
 /** Who gets past each level. Roles are cumulative: Admin includes Modeller includes Viewer. */

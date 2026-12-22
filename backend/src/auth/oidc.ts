@@ -62,6 +62,17 @@ export class OidcNoIdTokenOnRefresh extends Error {
   override name = 'OidcNoIdTokenOnRefresh';
 }
 
+/** The provider refused the app's own token request. `code` is its OAuth error code, for the log. */
+export class OidcTokenRefused extends Error {
+  override name = 'OidcTokenRefused';
+  readonly code: string;
+  constructor(code: string) {
+    super('the provider refused the token request');
+    // An OAuth error code is a short word; anything else isn't repeated.
+    this.code = /^[a-z_]{1,40}$/.test(code) ? code : 'unknown';
+  }
+}
+
 /** The provider asks for the user (login, consent or a choice of account): no silent sign-in. */
 export function needsInteraction(error: unknown): boolean {
   return (
@@ -248,6 +259,33 @@ export class OidcClient {
       throw new OidcNoIdTokenOnRefresh('the provider sent no ID token for the refresh token');
     }
     return { claims, refreshToken: tokens.refresh_token ?? refreshToken };
+  }
+
+  /** The address of the provider's signing keys (`jwks_uri` in its discovery document). */
+  async jwksUri(): Promise<URL> {
+    const config = await this.#config();
+    const uri = config.serverMetadata().jwks_uri;
+    if (uri === undefined) throw new OidcProviderRefused('the provider names no jwks_uri');
+    return new URL(uri);
+  }
+
+  /**
+   * A client credentials grant: an access token for the app itself, for `scope` (Microsoft Graph,
+   * to check autonomous agents). The client authenticates as at sign-in. Throws OidcTokenRefused
+   * when the provider refuses the app; anything else means it can't be used now.
+   */
+  async clientCredentials(scope: string): Promise<{ accessToken: string; expiresIn?: number }> {
+    const config = await this.#config();
+    try {
+      const tokens = await client.clientCredentialsGrant(config, { scope });
+      return {
+        accessToken: tokens.access_token,
+        ...(tokens.expires_in === undefined ? {} : { expiresIn: tokens.expires_in }),
+      };
+    } catch (error) {
+      if (error instanceof client.ResponseBodyError) throw new OidcTokenRefused(error.error);
+      throw error;
+    }
   }
 
   /**

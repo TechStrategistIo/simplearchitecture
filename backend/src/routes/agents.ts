@@ -4,12 +4,16 @@ import type {
   AgentDecisionResult,
   AgentRequest,
   ApiError,
+  AutonomousAgent,
+  AutonomousAgentList,
   ConnectedAppList,
 } from '@simplearchitecture/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { StartAgentSignIn } from '../auth/auth.js';
 import { errorBody } from '../errors.js';
+import type { AgentService } from '../mcp-auth/agent-service.js';
+import type { StoredAgent } from '../mcp-auth/agent-store.js';
 import type { OAuthService } from '../mcp-auth/oauth-service.js';
 import type { ConnectionListing } from '../mcp-auth/oauth-store.js';
 import { requireMediaType } from './body.js';
@@ -20,12 +24,15 @@ import { requireMediaType } from './body.js';
  * disconnects one. Any signed-in user may call these (someone who lost their role can still
  * disconnect); only Viewer or higher can allow. Allow sends the browser through the sign-in
  * provider once more (see auth/auth.ts). The rules are in mcp-auth/oauth-service.ts.
+ * Admin → Connected apps also lists the autonomous agents and blocks or unblocks one (see
+ * mcp-auth/agent-service.ts).
  */
 
 const signedIn = { access: 'authenticated' } as const;
 const admin = { access: { space: 'admin' } } as const;
 export const requestNotValidMessage = 'This request is not valid. Connect again from your agent.';
 const decisionSchema = z.strictObject({ allow: z.boolean() });
+const blockSchema = z.strictObject({ blocked: z.boolean() });
 
 interface IdParams {
   id: string;
@@ -59,9 +66,26 @@ function isoOrNull(time: number | null): string | null {
   return time === null ? null : new Date(time).toISOString();
 }
 
+function autonomousAgentOf(agent: StoredAgent): AutonomousAgent {
+  return {
+    id: agent.id,
+    displayName: agent.displayName,
+    objectId: agent.objectId,
+    appId: agent.appId,
+    roles: agent.roles,
+    state: agent.state,
+    firstUsedAt: new Date(agent.firstUsedAt).toISOString(),
+    lastUsedAt: new Date(agent.lastUsedAt).toISOString(),
+    checkedAt: new Date(agent.checkedAt).toISOString(),
+    blockedAt: isoOrNull(agent.blockedAt),
+    blockedByName: agent.blockedBy?.name ?? null,
+  };
+}
+
 export function agentRoutes(
   service: OAuthService,
   startAgentSignIn: StartAgentSignIn,
+  agents: AgentService,
 ): FastifyPluginAsync {
   return async (app) => {
     app.get<{ Params: IdParams; Reply: AgentRequest | ApiError }>(
@@ -175,6 +199,40 @@ export function agentRoutes(
       '/api/admin/agents',
       { config: admin },
       async (request) => ({ disconnected: await service.disconnectAll(userOf(request)) }),
+    );
+
+    // Admin → Connected apps: autonomous agents. Blocking and unblocking are audited.
+    app.get<{ Reply: AutonomousAgentList }>(
+      '/api/admin/autonomous-agents',
+      { config: admin },
+      async () => ({
+        enabled: agents.enabled,
+        agents: (await agents.list()).map(autonomousAgentOf),
+      }),
+    );
+
+    app.post<{ Params: IdParams; Reply: AutonomousAgent | ApiError }>(
+      '/api/admin/autonomous-agents/:id',
+      {
+        config: admin,
+        bodyLimit: 1024,
+        onRequest: requireMediaType(['application/json'], 'Send the change as application/json'),
+      },
+      async (request, reply) => {
+        const change = blockSchema.safeParse(request.body);
+        if (!change.success) {
+          return reply
+            .code(400)
+            .send(errorBody(400, 'Send {"blocked": true} or {"blocked": false}.'));
+        }
+        const agent = await agents.setBlocked(
+          userOf(request),
+          request.params.id,
+          change.data.blocked,
+        );
+        if (agent === undefined) return reply.code(404).send(errorBody(404, 'No such agent.'));
+        return autonomousAgentOf(agent);
+      },
     );
   };
 }

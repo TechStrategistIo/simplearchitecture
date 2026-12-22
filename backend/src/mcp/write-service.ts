@@ -36,7 +36,8 @@ import { ToolError } from './read-service.js';
  * - Deny by default: every call checks again that the user's roles open Modelling.
  * - `dryRun` runs the change exactly as a save and rolls it back: nothing is stored or audited.
  * - A saved change has the app's audit row with the user as actor, and `via` in its details:
- *   the agent (client and connection ids) that made it.
+ *   the agent (client and connection ids) that made it. An autonomous agent is the actor itself
+ *   (`agent:<object id>`, its name marked as an agent), with its object and app ids in `via`.
  * - At most `mcpWritesPerMinute` write calls per user, previews included, on top of the
  *   endpoint's request limit.
  */
@@ -235,7 +236,7 @@ export class McpWriteService {
     return relationshipResult(result, dryRun, input.version);
   }
 
-  /** The role check, the write limit, then the change as the user, marked as the agent's. */
+  /** The role check, the write limit, then the change as the user (or autonomous agent), marked as the agent's. */
   async #write<T>(
     auth: McpAuth,
     dryRun: boolean,
@@ -245,7 +246,10 @@ export class McpWriteService {
     if (!this.#writes.allow(auth.userId)) throw new ToolError(tooManyWritesMessage);
     const edit: EditOptions = {
       dryRun,
-      via: { kind: 'mcp', clientId: auth.clientId, connectionId: auth.connectionId },
+      via:
+        auth.agentId === undefined
+          ? { kind: 'mcp', clientId: auth.clientId, connectionId: auth.connectionId }
+          : { kind: 'mcp-agent', agentId: auth.agentId, appId: auth.clientId },
     };
     try {
       return await change({ id: auth.userId, name: auth.userName }, edit);

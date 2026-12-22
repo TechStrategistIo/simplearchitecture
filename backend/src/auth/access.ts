@@ -16,19 +16,31 @@ import type { Session } from './sessions.js';
  *   browser, so there is no Origin to check; an Origin that is sent must be the app's own. The
  *   session is loaded when there is one (the browser's sign-in on the authorize page), never
  *   required. Each route checks what it needs.
- * - 'mcp': the MCP endpoint. Only the app's own access tokens (`Authorization: Bearer`), never the
+ * - 'mcp': the MCP endpoint. Only bearer tokens (`Authorization: Bearer`): the app's own access
+ *   tokens, or an autonomous agent's Entra ID token (see mcp-auth/agent-service.ts). Never the
  *   session cookie; an Origin that is sent must be the app's own.
  */
 export type Access = 'public' | 'authenticated' | { space: Space } | 'oauth' | 'mcp';
 
-/** Who an MCP request is for, from its access token: the user and roles of their sign-in. */
+/**
+ * Who an MCP request is for, from its access token: the user and roles of their sign-in, or an
+ * autonomous agent (`agentId` set; see mcp-auth/agent-service.ts).
+ */
 export interface McpAuth {
+  /** The user's id, or `agent:<object id>` for an autonomous agent: never a person's id. */
   userId: string;
-  /** The user's display name at sign-in: the actor of the changes their agent makes. */
+  /**
+   * The user's display name at sign-in, or the agent's name marked as an agent: the actor of the
+   * changes made through MCP.
+   */
   userName: string;
   roles: Role[];
+  /** The agent's OAuth client id, or an autonomous agent's application (client) id. */
   clientId: string;
+  /** The connection, or the autonomous agent's id in the app (Admin → Connected apps). */
   connectionId: string;
+  /** Set for an autonomous agent only: its object id in Entra ID. */
+  agentId?: string;
 }
 
 declare module 'fastify' {

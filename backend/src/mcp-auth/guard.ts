@@ -1,7 +1,9 @@
 import { spacesForRoles } from '@simplearchitecture/shared';
 import type { FastifyReply, FastifyRequest, onRequestAsyncHookHandler } from 'fastify';
 import { RateLimiter } from '../rate-limit.js';
-import type { OAuthService } from './oauth-service.js';
+import type { AgentService, AgentTokenCheck } from './agent-service.js';
+import type { AccessTokenCheck, OAuthService } from './oauth-service.js';
+import { isSecretOf } from './rules.js';
 
 /**
  * Unrecognised tokens per client address per minute; past it, 429. A token the app issued that
@@ -10,14 +12,20 @@ import type { OAuthService } from './oauth-service.js';
 export const refusedTokensPerMinute = 300;
 
 /**
- * The access check on the MCP endpoint: only the app's own access tokens, sent as
- * `Authorization: Bearer`. The session cookie is never read here. No token, or one that is
- * unknown, expired, revoked or for another address, or whose connection ended because the user's
- * access changed: 401 with the challenge that points the client to the protected resource metadata
- * (RFC 9728). A token whose roles don't open Viewing: 403. The user's access can't be checked at
- * the sign-in provider and the last check is too old: 503.
+ * The access check on the MCP endpoint: bearer tokens only (`Authorization: Bearer`), never the
+ * session cookie. The app's own access tokens first; any other token is checked as an autonomous
+ * agent's Entra ID token when `agents` accepts them (see agent-service.ts). No token, or one that
+ * is unknown, expired, revoked or for another address, or whose connection ended because the
+ * user's access changed, or an agent disabled or deleted in Entra: 401 with the challenge that
+ * points the client to the protected resource metadata (RFC 9728). A token whose roles don't open
+ * Viewing, or an agent an Admin blocked: 403. The access can't be checked at the sign-in provider
+ * (or Microsoft Graph) and the last check is too old: 503.
  */
-export function mcpTokenGuard(service: OAuthService, now: () => number): onRequestAsyncHookHandler {
+export function mcpTokenGuard(
+  service: OAuthService,
+  now: () => number,
+  agents?: AgentService,
+): onRequestAsyncHookHandler {
   const refusals = new RateLimiter(refusedTokensPerMinute, 60_000, now);
   const metadata = service.addresses.resourceMetadata;
 
@@ -40,13 +48,28 @@ export function mcpTokenGuard(service: OAuthService, now: () => number): onReque
     const header = request.headers.authorization;
     if (header === undefined) return challenge(reply);
     const match = /^Bearer ([A-Za-z0-9._~+/-]+=*)$/i.exec(header);
-    const check =
-      match?.[1] === undefined
-        ? { kind: 'unknown' as const }
-        : await service.checkAccessToken(match[1]);
+    const token = match?.[1];
+    let check: AccessTokenCheck | AgentTokenCheck =
+      token === undefined ? { kind: 'unknown' } : await service.checkAccessToken(token);
+    if (
+      check.kind === 'unknown' &&
+      token !== undefined &&
+      agents?.enabled === true &&
+      !isSecretOf('access', token)
+    ) {
+      check = await agents.check(token);
+    }
+    if (check.kind === 'blocked') {
+      request.log.info('mcp access refused: the agent is blocked');
+      return reply.code(403).send({
+        error: 'forbidden',
+        error_description: 'This agent is blocked in SimpleArchitecture. Ask an Admin.',
+      });
+    }
     if (check.kind === 'unavailable') {
       // Fail closed: the user's access can't be checked at the sign-in provider just now.
       request.log.warn(
+        'reason' in check ? { reason: check.reason } : {},
         'mcp access refused: roles not checked, the sign-in provider is unavailable',
       );
       return reply.code(503).header('retry-after', '60').send({
@@ -74,7 +97,10 @@ export function mcpTokenGuard(service: OAuthService, now: () => number): onReque
       request.log.info({ userId: auth.userId }, 'mcp access refused: no role');
       return reply.code(403).send({
         error: 'forbidden',
-        error_description: 'You need the Viewer role or higher.',
+        error_description:
+          auth.agentId === undefined
+            ? 'You need the Viewer role or higher.'
+            : 'The agent needs the Viewer or Modeller app role on SimpleArchitecture.',
       });
     }
     request.mcpAuth = auth;
