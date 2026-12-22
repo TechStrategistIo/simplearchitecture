@@ -26,6 +26,9 @@ import type {
   AgentDecision,
   AgentDecisionResult,
   AgentRequest,
+  AutonomousAgent,
+  AutonomousAgentBlock,
+  AutonomousAgentList,
   ConnectedApp,
   ConnectedAppList,
   DamagedModelListResponse,
@@ -1112,6 +1115,59 @@ export async function adminDisconnectUser(userId: string): Promise<number> {
 /** DELETE /api/admin/agents (Admin): how many ended. */
 export async function adminDisconnectAll(): Promise<number> {
   return disconnected(await request('/api/admin/agents', { method: 'DELETE' }));
+}
+
+const agentStates: readonly unknown[] = ['enabled', 'disabled', 'deleted'];
+const agentRoles: readonly unknown[] = ['Modeller', 'Viewer'];
+
+function isAutonomousAgent(value: unknown): value is AutonomousAgent {
+  if (!isObject(value)) return false;
+  return (
+    isString(value.id) &&
+    isString(value.displayName) &&
+    isString(value.objectId) &&
+    isString(value.appId) &&
+    Array.isArray(value.roles) &&
+    value.roles.every((role) => agentRoles.includes(role)) &&
+    agentStates.includes(value.state) &&
+    isString(value.firstUsedAt) &&
+    isString(value.lastUsedAt) &&
+    isString(value.checkedAt) &&
+    isTextOrNull(value.blockedAt) &&
+    isTextOrNull(value.blockedByName)
+  );
+}
+
+/** GET /api/admin/autonomous-agents (Admin): the agents that call without a person signing in. */
+export async function listAutonomousAgents(signal?: AbortSignal): Promise<AutonomousAgentList> {
+  const body = await json(await request('/api/admin/autonomous-agents', signal ? { signal } : {}));
+  const list = body as Partial<AutonomousAgentList> | null;
+  if (
+    typeof list?.enabled !== 'boolean' ||
+    !Array.isArray(list.agents) ||
+    !list.agents.every(isAutonomousAgent)
+  ) {
+    throw new ApiRequestError(200, 'The server sent an unexpected list.');
+  }
+  return { enabled: list.enabled, agents: list.agents };
+}
+
+/** POST /api/admin/autonomous-agents/:id (Admin): blocks or unblocks it; the agent as it is now. */
+export async function setAutonomousAgentBlocked(
+  id: string,
+  blocked: boolean,
+): Promise<AutonomousAgent> {
+  const body = await json(
+    await request(`/api/admin/autonomous-agents/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ blocked } satisfies AutonomousAgentBlock),
+    }),
+  );
+  if (!isAutonomousAgent(body)) {
+    throw new ApiRequestError(200, 'The server sent an unexpected answer.');
+  }
+  return body;
 }
 
 /** GET /api/sign-in-method (public): which sign-in the signed-out page shows. */

@@ -12,11 +12,13 @@ import { usePageTitle } from '../branding';
 import { Icon } from '../icons';
 import { counted } from '../words';
 import { AdminNav } from './AdminNav';
+import { AutonomousAgentsSection } from './AutonomousAgentsSection';
 
 /**
  * Admin → Connected apps: every user's AI agent connections, grouped by user (by the display name
  * at sign-in, and the id). Disconnect one with no confirmation, as on the user's own page;
- * Disconnect all for a user, or all, after a confirmation that says how many end.
+ * Disconnect all for a user, or all, after a confirmation that says how many end. Below them, the
+ * autonomous agents (see AutonomousAgentsSection), which no user connected.
  */
 
 type Load =
@@ -235,6 +237,8 @@ export function ConnectedAppsAdminPage() {
             </ul>
           </section>
         ))}
+
+        <AutonomousAgentsSection onStatus={setStatus} />
 
         {bulk !== null && (
           <ConfirmDialog
