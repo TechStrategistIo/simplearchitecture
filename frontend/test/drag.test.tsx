@@ -72,13 +72,17 @@ function mouse(target: EventTarget, type: string, clientX: number, clientY: numb
   });
 }
 
-/** Drags with the mouse (d3-drag listens on the node, then on the window). */
+/**
+ * Drags with the mouse (d3-drag listens on the node, then on the window). The release is on
+ * the card, which stays under the pointer as in a browser: React Flow swallows the next click
+ * after a release outside the node.
+ */
 function drag(button: HTMLElement, dx: number, dy: number) {
   const node = nodeOf(button);
   mouse(node, 'mousedown', 100, 100);
   mouse(window, 'mousemove', 100 + dx / 2, 100 + dy / 2);
   mouse(window, 'mousemove', 100 + dx, 100 + dy);
-  mouse(window, 'mouseup', 100 + dx, 100 + dy);
+  mouse(node, 'mouseup', 100 + dx, 100 + dy);
 }
 
 const edgePaths = () =>

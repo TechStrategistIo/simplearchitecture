@@ -1,5 +1,11 @@
 import type { ArchitectureState, EdgeType } from '@simplearchitecture/shared';
-import { BaseEdge, EdgeLabelRenderer, useStore, type Edge, type EdgeProps } from '@xyflow/react';
+import {
+  BaseEdge,
+  EdgeLabelRenderer,
+  useViewportStore,
+  type Edge,
+  type EdgeProps,
+} from '@xyflow/react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { edgeEnds } from '../../../metamodel-ui';
 import { directLine, edgeLine, linePath, simplified, type LineEnd } from './edgeLine';
@@ -305,7 +311,7 @@ function BendHandles(props: {
   }, [leaving]);
   const active = shown || leaving;
   // Only lines whose handles show follow the zoom.
-  const zoom = useStore((state) => (active ? state.transform[2] : 1));
+  const zoom = useViewportStore((state) => (active ? state.transform[2] : 1));
   const [pressed, setPressed] = useState<number | null>(null);
   // Where the press started: a press that moved (a drag) opens nothing.
   const pressedAt = useRef<{ x: number; y: number } | null>(null);

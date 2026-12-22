@@ -457,7 +457,7 @@ export function pushedByContainer(
  * selection) are ignored: the canvas owns its nodes.
  */
 export function draggedPositions(
-  changes: readonly NodeChange[],
+  changes: Iterable<NodeChange>,
   elementIdOf: (flowId: string) => string | undefined,
 ): [string, Point][] {
   const result: [string, Point][] = [];
