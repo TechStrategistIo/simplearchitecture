@@ -866,7 +866,7 @@ describe('model routes under attack', () => {
     ['a trailing dot', `${unknown}.`],
     ['a trailing encoded slash', `${unknown}%2F`],
     ['a fullwidth digit', `%EF%BC%90${unknown.slice(1)}`],
-    ['a non-breaking hyphen', unknown.replace('-', '%E2%80%91')],
+    ['a non-breaking hyphen', `${unknown.slice(0, 8)}%E2%80%91${unknown.slice(9)}`],
     ['a version 1 UUID', unknown.replace(/^(.{14})4/, '$11')],
     ['the nil UUID', '00000000-0000-0000-0000-000000000000'],
     ['braces', `%7B${unknown}%7D`],

@@ -352,7 +352,7 @@ export async function registerAuth(
     );
     auth.get<{ Querystring: { returnTo?: unknown } }>(
       '/auth/login',
-      { config: { access: 'public' }, onRequest: signInLimit },
+      { config: { access: 'public', rateLimit: signInLimit } },
       async (request, reply) => {
         let start: Awaited<ReturnType<OidcClient['startLogin']>>;
         try {
@@ -388,7 +388,7 @@ export async function registerAuth(
 
     auth.get(
       '/auth/callback',
-      { config: { access: 'public' }, onRequest: callbackLimit },
+      { config: { access: 'public', rateLimit: callbackLimit } },
       async (request, reply) => {
         const sealed = request.cookies[names.login];
         // The login state is single use.

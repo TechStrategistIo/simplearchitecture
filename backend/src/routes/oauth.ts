@@ -8,6 +8,8 @@ import { requireMediaType } from './body.js';
 export const registrationsPerMinute = 20;
 export const authorizationsPerMinute = 30;
 export const tokenRequestsPerMinute = 60;
+/** The metadata documents, all three together. Static and cached, so the most room. */
+export const metadataRequestsPerMinute = 120;
 
 export interface OAuthRouteOptions {
   service: OAuthService;
@@ -48,6 +50,7 @@ export function oauthRoutes({ service, webOrigin, now }: OAuthRouteOptions): Fas
   const registrationLimit = perAddress(registrationsPerMinute);
   const tokenLimit = perAddress(tokenRequestsPerMinute);
   const revokeLimit = perAddress(tokenRequestsPerMinute);
+  const metadataLimit = perAddress(metadataRequestsPerMinute);
   const authorizeLimit = rateLimit(
     new RateLimiter(authorizationsPerMinute, 60_000, now),
     (request) => request.ip,
@@ -64,10 +67,10 @@ export function oauthRoutes({ service, webOrigin, now }: OAuthRouteOptions): Fas
     );
 
     const metadataCache = 'public, max-age=300';
-    const publicAccess = { access: 'public' } as const;
+    const metadataConfig = { access: 'public', rateLimit: metadataLimit } as const;
     app.get(
       '/.well-known/oauth-authorization-server',
-      { config: publicAccess },
+      { config: metadataConfig },
       async (_request, reply) =>
         reply.header('cache-control', metadataCache).send(service.authorizationServerMetadata()),
     );
@@ -77,7 +80,7 @@ export function oauthRoutes({ service, webOrigin, now }: OAuthRouteOptions): Fas
       '/.well-known/oauth-protected-resource/mcp',
       '/.well-known/oauth-protected-resource',
     ]) {
-      app.get(url, { config: publicAccess }, async (_request, reply) =>
+      app.get(url, { config: metadataConfig }, async (_request, reply) =>
         reply.header('cache-control', metadataCache).send(service.protectedResourceMetadata()),
       );
     }
@@ -85,12 +88,12 @@ export function oauthRoutes({ service, webOrigin, now }: OAuthRouteOptions): Fas
     app.post(
       '/oauth/register',
       {
-        config: { access: 'oauth' },
+        config: { access: 'oauth', rateLimit: registrationLimit },
         bodyLimit: registrationBodyLimit,
-        onRequest: [
-          registrationLimit,
-          requireMediaType(['application/json'], 'Send the registration as application/json'),
-        ],
+        onRequest: requireMediaType(
+          ['application/json'],
+          'Send the registration as application/json',
+        ),
       },
       async (request, reply) => {
         const result = await service.register(request.body);
@@ -102,7 +105,7 @@ export function oauthRoutes({ service, webOrigin, now }: OAuthRouteOptions): Fas
 
     app.get(
       '/oauth/authorize',
-      { config: { access: 'oauth' }, onRequest: authorizeLimit },
+      { config: { access: 'oauth', rateLimit: authorizeLimit } },
       async (request, reply) => {
         const check = await service.checkAuthorization(request.query as Fields);
         if (check.kind === 'invalid') {
@@ -123,12 +126,9 @@ export function oauthRoutes({ service, webOrigin, now }: OAuthRouteOptions): Fas
     app.post(
       '/oauth/token',
       {
-        config: { access: 'oauth' },
+        config: { access: 'oauth', rateLimit: tokenLimit },
         bodyLimit: tokenBodyLimit,
-        onRequest: [
-          tokenLimit,
-          requireMediaType([formType], `Send the token request as ${formType}`),
-        ],
+        onRequest: requireMediaType([formType], `Send the token request as ${formType}`),
       },
       async (request, reply) =>
         sendToken(
@@ -140,12 +140,9 @@ export function oauthRoutes({ service, webOrigin, now }: OAuthRouteOptions): Fas
     app.post(
       '/oauth/revoke',
       {
-        config: { access: 'oauth' },
+        config: { access: 'oauth', rateLimit: revokeLimit },
         bodyLimit: tokenBodyLimit,
-        onRequest: [
-          revokeLimit,
-          requireMediaType([formType], `Send the revocation as ${formType}`),
-        ],
+        onRequest: requireMediaType([formType], `Send the revocation as ${formType}`),
       },
       async (request, reply) =>
         sendToken(

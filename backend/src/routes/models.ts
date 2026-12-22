@@ -266,9 +266,9 @@ export function modelRoutes({
     app.post<{ Reply: SaveModelResult | ModelRejected | ApiError }>(
       '/api/models',
       {
-        config: admin,
+        config: { ...admin, rateLimit: uploadLimit },
         bodyLimit: jgfBodyLimit,
-        onRequest: [uploadLimit, requireMediaType(jgfMediaTypes, jgfMediaTypeMessage)],
+        onRequest: requireMediaType(jgfMediaTypes, jgfMediaTypeMessage),
       },
       async (request, reply) => {
         const tooLarge = jgfTooLarge(request);
@@ -297,12 +297,9 @@ export function modelRoutes({
     app.post<{ Reply: NewModelResult | ElementRejected | ApiError }>(
       '/api/models/new',
       {
-        config: admin,
+        config: { ...admin, rateLimit: newModelLimit },
         bodyLimit: newModelBodyLimit,
-        onRequest: [
-          newModelLimit,
-          requireMediaType(jgfMediaTypes, 'Send the new model as application/json'),
-        ],
+        onRequest: requireMediaType(jgfMediaTypes, 'Send the new model as application/json'),
       },
       async (request, reply) => {
         const user = author(request);
@@ -333,9 +330,9 @@ export function modelRoutes({
     app.post<{ Reply: ImportOefModelResult | ModelRejected | ApiError }>(
       '/api/models/import/oef',
       {
-        config: admin,
+        config: { ...admin, rateLimit: uploadLimit },
         bodyLimit: oefBodyLimit,
-        onRequest: [uploadLimit, requireMediaType(oefMediaTypes, oefMediaTypeMessage)],
+        onRequest: requireMediaType(oefMediaTypes, oefMediaTypeMessage),
       },
       async (request, reply) => {
         const conversion = convertOefBody(request, reply, mapping);

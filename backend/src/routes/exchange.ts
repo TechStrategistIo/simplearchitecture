@@ -83,9 +83,9 @@ export function exchangeRoutes(
     app.post<{ Reply: JgfValidationResult | ReturnType<typeof errorBody> }>(
       '/api/import/jgf',
       {
-        config: modelling,
+        config: { ...modelling, rateLimit: uploadLimit },
         bodyLimit: jgfBodyLimit,
-        onRequest: [uploadLimit, requireMediaType(jgfMediaTypes, jgfMediaTypeMessage)],
+        onRequest: requireMediaType(jgfMediaTypes, jgfMediaTypeMessage),
       },
       async (request, reply) => {
         const tooLarge = jgfTooLarge(request);
@@ -102,9 +102,9 @@ export function exchangeRoutes(
     app.post<{ Reply: OefImportResult | ReturnType<typeof errorBody> }>(
       '/api/import/oef',
       {
-        config: modelling,
+        config: { ...modelling, rateLimit: uploadLimit },
         bodyLimit: oefBodyLimit,
-        onRequest: [uploadLimit, requireMediaType(oefMediaTypes, oefMediaTypeMessage)],
+        onRequest: requireMediaType(oefMediaTypes, oefMediaTypeMessage),
       },
       async (request, reply) => convertOefBody(request, reply, mapping) ?? reply,
     );

@@ -61,7 +61,7 @@ export function localSignInRoutes(deps: LocalSignInDependencies): FastifyPluginA
     // and the page asks for the user name and password there.
     auth.get<{ Querystring: { returnTo?: unknown } }>(
       '/auth/login',
-      { config: { access: 'public' }, onRequest: deps.signInLimit },
+      { config: { access: 'public', rateLimit: deps.signInLimit } },
       async (request, reply) =>
         reply.redirect(`${config.WEB_ORIGIN}${safeReturnPath(request.query.returnTo)}`, 302),
     );

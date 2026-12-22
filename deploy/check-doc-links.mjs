@@ -27,11 +27,19 @@ function documents(root) {
   return found;
 }
 
+/** The text without HTML tags, removed until none is left (a tag can hide inside another). */
+function withoutTags(text) {
+  let previous;
+  do {
+    previous = text;
+    text = text.replace(/<[^>]+>/g, '');
+  } while (text !== previous);
+  return text;
+}
+
 /** GitHub's anchor for a heading: lower case, punctuation removed, spaces as hyphens. */
 function anchorOf(heading) {
-  return heading
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1') // a link or image: its text
-    .replace(/<[^>]+>/g, '') // HTML tags
+  return withoutTags(heading.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')) // a link or image: its text
     .replace(/`/g, '')
     .trim()
     .toLowerCase()

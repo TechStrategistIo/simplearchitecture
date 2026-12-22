@@ -51,7 +51,7 @@ export function mcpRoutes({
   return async (app) => {
     app.post(
       '/mcp',
-      { config: { access: 'mcp' }, bodyLimit: mcpBodyLimit, onRequest: perUser },
+      { config: { access: 'mcp', rateLimit: perUser }, bodyLimit: mcpBodyLimit },
       async (request, reply) => {
         const auth = request.mcpAuth;
         if (auth === null) throw new Error('MCP route reached without a token');
