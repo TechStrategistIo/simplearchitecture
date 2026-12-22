@@ -1,3 +1,5 @@
+import type { Role } from './auth.js';
+
 /**
  * AI agents (MCP clients) that a user connects, as the consent page and the Connected apps page
  * see them. An agent's name is what it says about itself when it registers: show it as text only.
@@ -60,4 +62,46 @@ export interface AdminConnectedAppList {
 /** Response body of the Admin's "disconnect all" calls: how many connections ended. */
 export interface AdminDisconnectResult {
   disconnected: number;
+}
+
+/** An autonomous agent's state in Entra ID, as last read from Microsoft Graph. */
+export type AutonomousAgentState = 'enabled' | 'disabled' | 'deleted';
+
+/**
+ * An autonomous agent on Admin → Connected apps: one that calls the MCP endpoint without a person
+ * signing in (a Microsoft Entra Agent ID, or another service principal with client credentials).
+ * Its name comes from Entra ID: show it as text only.
+ */
+export interface AutonomousAgent {
+  id: string;
+  /** The display name in Entra ID (may be empty). */
+  displayName: string;
+  /** The object id of its service principal (agent identity) in Entra ID. */
+  objectId: string;
+  /** Its application (client) id. */
+  appId: string;
+  /** As last read from its app role assignments: Viewer and Modeller only. */
+  roles: Role[];
+  state: AutonomousAgentState;
+  firstUsedAt: string;
+  lastUsedAt: string;
+  /** When its roles and state were last read from Entra ID. */
+  checkedAt: string;
+  /** When an Admin blocked it, or null. */
+  blockedAt: string | null;
+  /** The display name of the Admin who blocked it, or null. */
+  blockedByName: string | null;
+}
+
+/** Response body of `GET /api/admin/autonomous-agents`. */
+export interface AutonomousAgentList {
+  /** Whether autonomous agents are accepted (people sign in with Entra ID). */
+  enabled: boolean;
+  /** Most recently used first. */
+  agents: AutonomousAgent[];
+}
+
+/** Body of `POST /api/admin/autonomous-agents/:id`: block or unblock it. */
+export interface AutonomousAgentBlock {
+  blocked: boolean;
 }
