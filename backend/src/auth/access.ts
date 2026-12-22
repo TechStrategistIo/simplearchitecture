@@ -46,6 +46,11 @@ export interface McpAuth {
 declare module 'fastify' {
   interface FastifyContextConfig {
     access?: Access;
+    /**
+     * The route's rate limit (see rate-limit.ts), if it has one. It runs right after the access
+     * guard and before the route's own hooks, so a refused request costs little.
+     */
+    rateLimit?: onRequestAsyncHookHandler;
   }
   interface FastifyRequest {
     /** The live session on non-public routes, or `null` when signed out. Always `null` on public routes. */
@@ -112,8 +117,8 @@ export function refuseForeignOrigin(webOrigin: string): onRequestAsyncHookHandle
  * Adds the CSRF check and the access guard to every route registered after this call. A route
  * without a `config.access` declaration fails at registration, so nothing is served by accident.
  * `loadSession` runs on non-public routes only, so public requests (e.g. /api/health) never extend
- * a session's idle timeout. The guard comes before a route's own hooks (rate limits, body checks),
- * so a blocked request costs nothing. `mcpGuard` checks the access token on 'mcp' routes.
+ * a session's idle timeout. The guard comes first, then the route's `config.rateLimit`, then the
+ * route's own hooks (body checks), so a blocked request costs nothing. `mcpGuard` checks the access token on 'mcp' routes.
  */
 export function enforceAccessOnAllRoutes(
   app: FastifyInstance,
@@ -137,6 +142,8 @@ export function enforceAccessOnAllRoutes(
     else if (access === 'public') guards = [originCheck];
     else if (access === 'oauth') guards = [foreignOriginCheck, loadSession];
     else guards = [originCheck, loadSession, requireAccess(access)];
+    const rateLimit = routeOptions.config?.rateLimit;
+    if (rateLimit !== undefined) guards.push(rateLimit);
     // A new array: Fastify copies GET options for the implicit HEAD route, so never mutate.
     routeOptions.onRequest = [...guards, ...own];
   });

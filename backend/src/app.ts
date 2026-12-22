@@ -466,7 +466,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
       now,
     }),
   );
-  await app.register(agentRoutes(oauth, startAgentSignIn, agents));
+  await app.register(agentRoutes(oauth, startAgentSignIn, agents, now));
   await app.register(
     mcpRoutes({
       service: new McpReadService(modelStore, properties, views),

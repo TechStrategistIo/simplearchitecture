@@ -14,7 +14,8 @@ import {
   unusedClientLifetimeMs,
 } from '../src/mcp-auth/rules.js';
 import { OAuthService } from '../src/mcp-auth/oauth-service.js';
-import { registrationsPerMinute } from '../src/routes/oauth.js';
+import { agentRequestsPerMinute } from '../src/routes/agents.js';
+import { metadataRequestsPerMinute, registrationsPerMinute } from '../src/routes/oauth.js';
 import {
   buildTestApp,
   captureLogs,
@@ -178,6 +179,36 @@ describe('metadata', () => {
     });
     expect(as.json()).not.toHaveProperty('client_id_metadata_document_supported');
     expect(as.json()).not.toHaveProperty('scopes_supported');
+  });
+
+  it('limits the metadata documents per address, all three together', async () => {
+    const target = await start();
+    const first = '/.well-known/oauth-protected-resource/mcp';
+    const urls = [
+      first,
+      '/.well-known/oauth-protected-resource',
+      '/.well-known/oauth-authorization-server',
+    ];
+    // The budget in turns across the three documents.
+    expect(metadataRequestsPerMinute % urls.length).toBe(0);
+    for (let round = 0; round < metadataRequestsPerMinute / urls.length; round++) {
+      for (const url of urls) {
+        expect((await target.inject({ method: 'GET', url })).statusCode).toBe(200);
+      }
+    }
+    for (const url of urls) {
+      const over = await target.inject({ method: 'GET', url });
+      expect(over.statusCode).toBe(429);
+      expect(over.headers['retry-after']).toBe('60');
+    }
+    const elsewhere = await target.inject({
+      method: 'GET',
+      url: first,
+      remoteAddress: '203.0.113.7',
+    });
+    expect(elsewhere.statusCode).toBe(200);
+    time += 61_000;
+    expect((await target.inject({ method: 'GET', url: first })).statusCode).toBe(200);
   });
 });
 
@@ -1019,6 +1050,24 @@ describe('the consent page API', () => {
     });
     expect(signedOut.statusCode).toBe(401);
     // None of these used it up.
+    expect((await decide(target, cookie, id, true)).statusCode).toBe(200);
+  });
+
+  it('limits reads and decisions per user, both together', async () => {
+    const { target, cookie } = await signedIn();
+    const id = await heldRequest(target, cookie);
+    for (let i = 0; i < agentRequestsPerMinute; i++) {
+      expect((await readHeld(target, cookie, id)).statusCode).toBe(200);
+    }
+    const over = await readHeld(target, cookie, id);
+    expect(over.statusCode).toBe(429);
+    expect(over.headers['retry-after']).toBe('60');
+    expect((await decide(target, cookie, id, true)).statusCode).toBe(429);
+    // Another user has their own budget.
+    const other = await otherSession(target);
+    expect((await readHeld(target, other, id)).statusCode).toBe(404);
+    time += 61_000;
+    // The refusals didn't use the request up.
     expect((await decide(target, cookie, id, true)).statusCode).toBe(200);
   });
 

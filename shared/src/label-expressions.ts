@@ -221,7 +221,7 @@ function joinPieces(pieces: readonly Piece[]): string {
   for (const piece of pieces) {
     if (piece === null) {
       if (!gap) {
-        const trimmed = text.replace(/\s+$/, '');
+        const trimmed = text.trimEnd();
         spaced = trimmed.length < text.length;
         text = trimmed;
         gap = true;
@@ -232,7 +232,7 @@ function joinPieces(pieces: readonly Piece[]): string {
       text += piece;
       continue;
     }
-    const rest = piece.replace(/^\s+/, '');
+    const rest = piece.trimStart();
     if (rest.length < piece.length) spaced = true;
     if (rest === '') continue;
     text += (text !== '' && spaced ? ' ' : '') + rest;

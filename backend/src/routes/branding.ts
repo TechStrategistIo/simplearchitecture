@@ -220,10 +220,9 @@ export function brandingRoutes(
       app.put<{ Querystring: Record<string, unknown>; Reply: Branding | ApiError }>(
         url,
         {
-          config: admin,
+          config: { ...admin, rateLimit: uploadLimit },
           bodyLimit: maxLogoBytes,
           onRequest: [
-            uploadLimit,
             requireMediaType(rules.types, rules.typeMessage),
             sizeCheck(rules.tooLargeMessage),
           ],

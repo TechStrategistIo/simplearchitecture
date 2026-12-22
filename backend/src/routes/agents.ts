@@ -16,6 +16,7 @@ import type { AgentService } from '../mcp-auth/agent-service.js';
 import type { StoredAgent } from '../mcp-auth/agent-store.js';
 import type { OAuthService } from '../mcp-auth/oauth-service.js';
 import type { ConnectionListing } from '../mcp-auth/oauth-store.js';
+import { rateLimit, RateLimiter } from '../rate-limit.js';
 import { requireMediaType } from './body.js';
 
 /**
@@ -32,6 +33,13 @@ const signedIn = { access: 'authenticated' } as const;
 const admin = { access: { space: 'admin' } } as const;
 export const requestNotValidMessage = 'This request is not valid. Connect again from your agent.';
 const decisionSchema = z.strictObject({ allow: z.boolean() });
+
+/**
+ * Reads of a held authorize request and decisions on one, per signed-in user per minute, both
+ * together. The consent page needs one of each per agent connection.
+ */
+export const agentRequestsPerMinute = 30;
+export const tooManyAgentRequestsMessage = 'Too many requests. Wait a minute and try again.';
 const blockSchema = z.strictObject({ blocked: z.boolean() });
 
 interface IdParams {
@@ -86,11 +94,18 @@ export function agentRoutes(
   service: OAuthService,
   startAgentSignIn: StartAgentSignIn,
   agents: AgentService,
+  now: () => number,
 ): FastifyPluginAsync {
+  const requestLimit = rateLimit(
+    new RateLimiter(agentRequestsPerMinute, 60_000, now),
+    (request) => request.session?.user.id,
+    { message: tooManyAgentRequestsMessage },
+  );
+  const consent = { ...signedIn, rateLimit: requestLimit };
   return async (app) => {
     app.get<{ Params: IdParams; Reply: AgentRequest | ApiError }>(
       '/api/agents/requests/:id',
-      { config: signedIn },
+      { config: consent },
       async (request, reply) => {
         const held = await service.heldAuthorization(request.params.id, userOf(request).id);
         if (held === undefined) return reply.code(404).send(errorBody(404, requestNotValidMessage));
@@ -105,7 +120,7 @@ export function agentRoutes(
     app.post<{ Params: IdParams; Reply: AgentDecisionResult | ApiError }>(
       '/api/agents/requests/:id',
       {
-        config: signedIn,
+        config: consent,
         bodyLimit: 1024,
         onRequest: requireMediaType(['application/json'], 'Send the decision as application/json'),
       },
