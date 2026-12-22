@@ -1,10 +1,10 @@
-import { useReactFlow, useStore } from '@xyflow/react';
+import { useReactFlow, useViewportStore } from '@xyflow/react';
 import { Icon } from '../../../icons';
 import { reducedMotion } from './canvasModel';
 
 export function ZoomControls({ onFit }: { onFit: () => void }) {
   const flow = useReactFlow();
-  const zoom = useStore((state) => state.transform[2]);
+  const zoom = useViewportStore((state) => state.transform[2]);
   const duration = () => (reducedMotion() ? 0 : 200);
   return (
     <div className="zoom" role="group" aria-label="Zoom">

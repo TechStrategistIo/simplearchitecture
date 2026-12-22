@@ -4,7 +4,7 @@ import {
   BackgroundVariant,
   ReactFlow,
   useReactFlow,
-  useStoreApi,
+  useReactFlowStoreApi,
   useUpdateNodeInternals,
 } from '@xyflow/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -132,7 +132,7 @@ export function ExplorerCanvas(props: ExplorerCanvasProps) {
   }, []);
   const [movingState, setMoving] = useState<Moving | null>(null);
   const editable = props.editable === true && props.modelId !== undefined;
-  const store = useStoreApi();
+  const { viewportStore, optionsStore } = useReactFlowStoreApi();
   /**
    * The panels at the top left (Show Viewpoints, then Group by), always open: fits and keyboard
    * focus keep cards clear of their column.
@@ -152,9 +152,9 @@ export function ExplorerCanvas(props: ExplorerCanvasProps) {
   /** Fits the whole drawing, with every card clear of the panels. */
   const fit = useCallback(
     (duration: number) => {
-      fitCanvas(flow, store, viewpointsBox, fittedPanel, duration);
+      fitCanvas(flow, viewportStore, viewpointsBox, fittedPanel, duration);
     },
-    [flow, store, viewpointsBox],
+    [flow, viewportStore, viewpointsBox],
   );
   // The panels can change size after a fit: fit again, unless the person has moved the view since.
   useEffect(
@@ -712,7 +712,7 @@ export function ExplorerCanvas(props: ExplorerCanvasProps) {
     props,
     graph,
     flow,
-    store,
+    store: viewportStore,
     laid,
     editable,
     pop,
@@ -753,14 +753,14 @@ export function ExplorerCanvas(props: ExplorerCanvasProps) {
       drawingFrom,
       section,
       drawing,
-      store,
+      store: optionsStore,
       laid,
       setDropAt,
       setChip,
       setDrawingFrom,
       setNote,
     });
-  }, [drawingFrom, store, laid]);
+  }, [drawingFrom, optionsStore, laid]);
 
   // `N`: at the centre of the view. Esc goes back to where focus was when `N` was pressed.
   const newRequest = useRef(props.newElementRequest);

@@ -17,10 +17,9 @@ export const flowSettings = {
   nodesDraggable: true,
   // Less movement than this is a click (which selects the element), not a drag.
   nodeDragThreshold: dragThreshold,
-  nodeClickDistance: dragThreshold,
   // The same for a press on a line, its label or empty canvas: the pan it starts lets the
   // click through, so the line opens (or the selection clears).
-  paneClickDistance: dragThreshold,
+  paneDragThreshold: dragThreshold,
   // React Flow's auto-pan near the canvas edge can keep running after the drop (its loop
   // re-arms after an await), panning and moving the card on its own. Pan by hand instead.
   autoPanOnNodeDrag: false,
