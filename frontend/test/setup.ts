@@ -79,6 +79,11 @@ Object.defineProperties(HTMLElement.prototype, {
   },
 });
 Element.prototype.scrollIntoView = function scrollIntoView() {};
+// jsdom counts only the mouse (pointer id 1) as an active pointer, and pointer capture on any other
+// id throws NotFoundError. Tests send pointer events with other ids, as touch and pen do; a browser
+// captures any pointer that is down.
+Element.prototype.setPointerCapture = function setPointerCapture() {};
+Element.prototype.releasePointerCapture = function releasePointerCapture() {};
 (SVGElement.prototype as unknown as { getBBox: () => DOMRect }).getBBox = () =>
   ({ x: 0, y: 0, width: 0, height: 0 }) as DOMRect;
 
