@@ -55,6 +55,8 @@ There is always at least one enabled Admin, and you can't turn off or remove you
 
 **Admin → Connected apps** lists the AI agents people have connected (see [Connect an AI agent](connect-an-ai-agent.md)). You can disconnect any person's agents, or all of them. Disconnecting stops the agent at once, and is recorded in the audit trail.
 
+When people sign in with Entra ID, the page also has an **Autonomous agents** section: the agents that call with their own identity in Entra ID, without a person (see [Autonomous agents (Entra Agent ID)](connect-an-ai-agent.md#autonomous-agents-entra-agent-id)). Each shows its name, roles, first and last call and status. **Block** stops an agent at once, whatever Entra ID says; **Unblock** lets it call again. Both are recorded in the audit trail.
+
 ## Logs
 
 **Admin → Logs** shows what the server recorded, newest first: sign-ins, requests, errors, agent tool calls and the other entries the server writes to its log. Each time someone reads the logs, here or through an AI agent, that is recorded too (`logs-read`, with their user id).

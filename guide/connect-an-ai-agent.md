@@ -6,6 +6,8 @@ The agent can read what you can see in Viewing. If you are a Modeller or an Admi
 
 The app works like other MCP services: you give the agent one address, sign in when it asks, and allow it. There is no client id to set up, and nothing to change at your sign-in provider.
 
+An agent that runs on its own, with no person signing in, uses an identity of its own in Microsoft Entra ID instead: see [Autonomous agents (Entra Agent ID)](#autonomous-agents-entra-agent-id).
+
 ## Before you start
 
 - You need the Viewer role or higher.
@@ -121,6 +123,64 @@ When you click **Allow**, your browser goes through your sign-in provider once m
 - **In Claude:** remove the connector under **Customize** > **Connectors**. In Claude Code, run `claude mcp logout simplearchitecture` (which also ends the connection in the app), then `claude mcp remove simplearchitecture`.
 - **Admins** can end any user's connections, or all of them, under **Admin → Connected apps**.
 
+## Autonomous agents (Entra Agent ID)
+
+For Admins of SimpleArchitecture and of Microsoft Entra ID. An agent that runs on its own, such as a workflow in an automation tool, can call the MCP address with an identity of its own in Entra ID: a **Microsoft Entra Agent ID** (an agent identity), or any other service principal that uses the client credentials grant. No person signs in or allows it.
+
+- It works whenever people sign in to SimpleArchitecture with Entra ID: `OIDC_ISSUER` is `https://login.microsoftonline.com/<tenant id>/v2.0` (or a national cloud's sign-in address). There is no setting to turn on. With another sign-in provider, or with local users, such tokens are refused.
+- An agent gets the **Viewer** or **Modeller** role at most. The Admin app role counts as Modeller, so an autonomous agent never gets `get_logs` or other Admin rights.
+- Its changes are recorded with the agent itself as the actor: its name in Entra ID followed by "(agent)", and its object id.
+- Agents acting for a signed-in person (the on-behalf-of flow) don't use this: they connect as described above, with the person's own sign-in.
+
+### Set up Entra ID once
+
+On SimpleArchitecture's own app registration in Entra ID (the one in `OIDC_CLIENT_ID`):
+
+1. **Access token version 2.** In **Manifest**, set `requestedAccessTokenVersion` (under `api`) to `2`. The app accepts only v2.0 access tokens, whose issuer is `OIDC_ISSUER` exactly.
+2. **An Application ID URI.** Under **Expose an API**, set the Application ID URI. The suggested one, `api://<client id>`, is fine.
+3. **App roles for applications.** Under **App roles**, the roles whose values are set in `OIDC_ROLE_VIEWER` and `OIDC_ROLE_MODELLER` (by default `Viewer` and `Modeller`) must allow **Applications** as a member type (**Both (Users/Groups + Applications)**). The app ignores a role that allows users and groups only, and a disabled role.
+4. **Microsoft Graph permission.** Under **API permissions**, add the Microsoft Graph **application** permission **Application.Read.All**, then **Grant admin consent**. With it, and its own client credentials (`OIDC_CLIENT_SECRET` or the federated credential), the app reads whether an agent still exists and is enabled, and its app role assignments. It reads nothing else and writes nothing.
+5. **The `idtyp` claim, for service principals that aren't agent identities.** An Entra Agent ID's token always says it is app-only (`idtyp` is `app`). For other service principals, under **Token configuration**, add the optional claim **idtyp** to the access token, so their tokens say the same.
+
+### Give an agent its role
+
+Assign one of the app roles to the agent identity (or service principal) on SimpleArchitecture's enterprise application. The **Users and groups** page of the enterprise application assigns roles to people and groups only, so give an agent its role with Microsoft Graph, for example in Graph Explorer, signed in as an administrator who may grant app roles to applications:
+
+```http
+POST https://graph.microsoft.com/v1.0/servicePrincipals/<agent object id>/appRoleAssignments
+Content-Type: application/json
+
+{
+  "principalId": "<agent object id>",
+  "resourceId": "<object id of SimpleArchitecture's enterprise application>",
+  "appRoleId": "<id of the Viewer or Modeller app role>"
+}
+```
+
+The agent object id is the agent identity's (or service principal's) **Object ID**, not its application id. The app role ids are on the **App roles** page of the app registration.
+
+### How the agent calls the app
+
+1. The agent gets an access token from Entra ID with the client credentials grant, for the scope `api://<client id>/.default` (SimpleArchitecture's Application ID URI followed by `/.default`). An Entra Agent ID gets it through its agent identity blueprint, as Microsoft describes in [Agent autonomous app OAuth flow](https://learn.microsoft.com/entra/agent-id/agent-autonomous-app-oauth-flow).
+2. It calls `https://<your app's domain>/mcp` with the header `Authorization: Bearer <token>`. In an automation tool such as n8n, that is an MCP client with a bearer token (header) credential, filled from a token request before it, or the tool's OAuth2 client credentials credential where it offers one.
+3. When the token expires (after about an hour), it gets a new one the same way.
+
+There is no registration, consent page or connection in SimpleArchitecture for an autonomous agent.
+
+### What the app checks
+
+- The token is signed with RS256 by a key the provider publishes, its issuer is `OIDC_ISSUER` exactly, its audience is `OIDC_CLIENT_ID`, and it is valid now (60 seconds of clock difference allowed). Any other signing algorithm is refused.
+- It is an app-only token: no delegated scope, no nonce, and its `idtyp` is `app` (or its subject is its object id). A person's token is never accepted here.
+- The roles in the token are not used. Before the app trusts an agent, and again whenever its last check is more than a minute old, it asks Microsoft Graph whether the agent still exists and is enabled, and which of SimpleArchitecture's app roles it has.
+- A token that fails a check gets `401`, like any unknown token. An agent with no Viewer or Modeller role gets `403`.
+
+### Revoke or block an agent
+
+- **In Entra ID:** remove its app role assignment, or disable or delete the agent identity. Its calls stop within a minute, even while its token is still valid. Microsoft Graph can take a little longer to show a recent change everywhere.
+- **In the app:** **Admin → Connected apps → Autonomous agents** lists each agent that has called, with its name, roles, first and last call and status. **Block** stops an agent at once, whatever Entra ID says; **Unblock** lets it call again. Both are recorded in the audit trail, as is an agent's first call.
+- When Graph can't be reached, or refuses the app (for example because the permission is missing or has no admin consent), an agent whose last check is more than a minute old gets `503` until Graph answers. The app's log says why (**Admin → Logs**).
+- An agent that isn't blocked and hasn't called for 30 days is removed from the list. It shows again at its next call. A blocked agent stays.
+
 ## For hosts
 
 claude.ai and Claude Desktop don't call the app from the user's computer: they call it from Anthropic's servers, from the published range `160.79.104.0/21` ([Anthropic's IP addresses](https://platform.claude.com/docs/en/api/ip-addresses)). So these paths must be reachable from there over https:
@@ -139,4 +199,7 @@ Only the user's browser opens `/oauth/authorize` and the sign-in pages. If you d
 - **"You can't connect an AI agent yet"**: you have no role in SimpleArchitecture. Ask an administrator for the Viewer role or higher.
 - **The agent says it isn't authorised or needs to sign in again**: the connection was unused for 30 days, your access changed, it was disconnected, or (for an older connection) its end date passed. Connect again.
 - **The agent says the service is unavailable**: the app can't reach your sign-in provider to check your access, and the last check is more than an hour old. Try again later.
+- **An autonomous agent gets `401`**: its token isn't a v2.0 access token for SimpleArchitecture (check `requestedAccessTokenVersion` and the scope `api://<client id>/.default`), it is a token for a person, the agent is disabled or deleted in Entra ID, or people don't sign in with Entra ID.
+- **An autonomous agent gets `403`**: it has no Viewer or Modeller app role (or the role doesn't allow applications), or an Admin blocked it.
+- **An autonomous agent gets `503`**: the app can't ask Microsoft Graph about it. **Admin → Logs** names the reason; usually the Application.Read.All permission or its admin consent is missing.
 - **claude.ai says it couldn't reach the server, or the sign-in never starts**: Anthropic's servers can't reach the app. Check that the paths above are open to `160.79.104.0/21`.
