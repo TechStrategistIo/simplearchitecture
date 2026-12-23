@@ -6,11 +6,11 @@
 # updates both together (checked 2026-12-07). Named twice: the build stage runs on the build
 # machine's own platform, the rest on the target's (linux/amd64 or linux/arm64). Keep both lines
 # in step.
-FROM node:26.14.0-alpine3.25@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS base
-# BusyBox from Alpine's own repository, for CVE-2026-124747 (fixed in 1.38.0-r12): the Node
-# images still carry 1.38.0-r9 (checked 2026-12-22). Remove once the pinned image has the fix.
-RUN apk upgrade --no-cache busybox busybox-binsh ssl_client
-FROM --platform=$BUILDPLATFORM node:26.14.0-alpine3.25@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS build-base
+ARG REGISTRY=docker.io/library
+ARG IMAGE=node:26-alpine
+FROM ${REGISTRY}/${IMAGE} AS base
+RUN apk upgrade --no-cache
+FROM --platform=$BUILDPLATFORM ${REGISTRY}/${IMAGE} AS build-base
 
 # --- Build: all dependencies, then shared/, backend/ and frontend/. Its output is JavaScript and
 #     static files, the same on every platform, so it isn't emulated ---
