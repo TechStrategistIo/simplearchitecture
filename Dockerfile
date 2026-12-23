@@ -8,7 +8,7 @@
 # in step.
 ARG REGISTRY=docker.io/library
 ARG IMAGE=node:26-alpine
-FROM ${REGISTRY}/${IMAGE}} AS base
+FROM ${REGISTRY}/${IMAGE} AS base
 RUN apk upgrade --no-cache
 FROM --platform=$BUILDPLATFORM ${REGISTRY}/${IMAGE} AS build-base
 
