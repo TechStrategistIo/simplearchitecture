@@ -8,6 +8,7 @@
 # in step.
 ARG REGISTRY=docker.io/library
 FROM ${REGISTRY}/node:alpine AS base
+RUN apk upgrade --no-cache
 FROM --platform=$BUILDPLATFORM ${REGISTRY}/node:alpine AS build-base
 
 # --- Build: all dependencies, then shared/, backend/ and frontend/. Its output is JavaScript and
