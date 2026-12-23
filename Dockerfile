@@ -7,9 +7,10 @@
 # machine's own platform, the rest on the target's (linux/amd64 or linux/arm64). Keep both lines
 # in step.
 ARG REGISTRY=docker.io/library
-FROM ${REGISTRY}/node:alpine AS base
+ARG IMAGE=node:26-alpine
+FROM ${REGISTRY}/${IMAGE}} AS base
 RUN apk upgrade --no-cache
-FROM --platform=$BUILDPLATFORM ${REGISTRY}/node:alpine AS build-base
+FROM --platform=$BUILDPLATFORM ${REGISTRY}/${IMAGE} AS build-base
 
 # --- Build: all dependencies, then shared/, backend/ and frontend/. Its output is JavaScript and
 #     static files, the same on every platform, so it isn't emulated ---
