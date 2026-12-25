@@ -382,7 +382,7 @@ describe('Admin → Branding', () => {
     return fetchMock;
   }
 
-  it('is the fourth Admin page and shows what is saved', async () => {
+  it('is the fifth Admin page and shows what is saved', async () => {
     const server = brandingServer(sample);
     await openPage(server);
     const nav = screen.getByRole('navigation', { name: 'Admin pages' });
@@ -390,12 +390,13 @@ describe('Admin → Branding', () => {
     expect(links.map((link) => link.textContent)).toEqual([
       'Models',
       'Properties',
+      'Users & SSO',
       'Database',
       'Branding',
       'Connected apps',
       'Logs',
     ]);
-    expect(links[3]?.getAttribute('aria-current')).toBe('page');
+    expect(links[4]?.getAttribute('aria-current')).toBe('page');
 
     await waitFor(() => {
       expect(primaryField()).toHaveProperty('value', '#1d6b5f');

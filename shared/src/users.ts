@@ -44,7 +44,7 @@ export function passwordProblem(password: string, signInName?: string): string |
   return undefined;
 }
 
-/** A local user as Admin → Users shows them. Never holds the password or its hash. */
+/** A local user as Admin → Users & SSO shows them. Never holds the password or its hash. */
 export interface LocalUser {
   id: string;
   /** The full name: the app shows it, and records it as the author of changes. */

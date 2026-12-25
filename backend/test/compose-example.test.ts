@@ -38,6 +38,7 @@ const signInSettings = [
   'OIDC_ENABLED',
   'INITIAL_ADMIN_PASSWORD',
   'LOCAL_ADMIN_PASSWORD',
+  'SSO_RECOVERY',
   ...productionSettings.filter((name) => name.startsWith('OIDC_')),
 ];
 
@@ -69,9 +70,10 @@ describe('the Docker Compose example', () => {
 
   it('has every variable it uses in example.env, as a placeholder with no value', () => {
     const used = new Set([...compose.matchAll(/\$\{([A-Z_]+)/g)].map((match) => match[1]));
-    // Passed on for hosts that still set them, but not offered: a new host needs neither.
+    // Passed on for hosts that set them, but not offered: a new host needs none of them.
     used.delete('OIDC_ENABLED');
     used.delete('LOCAL_ADMIN_PASSWORD');
+    used.delete('SSO_RECOVERY');
     expect([...settings.keys(), ...switches.keys()].sort()).toEqual([...used].sort());
     for (const [name, value] of settings) expect(value, name).toMatch(/^<[^<>]+>$/);
   });

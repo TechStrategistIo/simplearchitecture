@@ -10,7 +10,7 @@ const required = {
 const httpUrl = z.url({ protocol: /^https?$/, ...required });
 // A role value as the provider puts it in the ID token. It may hold spaces (a group name, say).
 const roleMessage = 'must be one role value of 1 to 250 characters';
-const roleValue = z.string().trim().min(1, roleMessage).max(250, roleMessage);
+export const roleValue = z.string().trim().min(1, roleMessage).max(250, roleMessage);
 /** In production, SESSION_SECRET needs this many different characters (it rules out "aaaa…"). */
 export const minSessionSecretCharacters = 10;
 
@@ -40,7 +40,7 @@ const rolesDifferIssue = {
 // The provider's issuer, kept exactly as written: a trailing slash matters to some providers, and
 // the discovered issuer must equal it (auth/oidc.ts). No query, fragment or credentials (OIDC
 // Discovery). Plain http only for the tests' local mock provider.
-function issuerSetting(protocol: RegExp) {
+export function issuerSetting(protocol: RegExp) {
   return z.url({ protocol, ...required }).refine((value) => {
     if (!URL.canParse(value)) return true; // z.url has said so.
     const url = new URL(value);
@@ -52,9 +52,13 @@ function issuerSetting(protocol: RegExp) {
 
 // One top-level claim, by its exact name. A long name is fine: Auth0's custom claims are addresses.
 const rolesClaimMessage = 'must be the name of one claim, 1 to 250 characters';
-const rolesClaim = z.string(required).trim().min(1, rolesClaimMessage).max(250, rolesClaimMessage);
+export const rolesClaim = z
+  .string(required)
+  .trim()
+  .min(1, rolesClaimMessage)
+  .max(250, rolesClaimMessage);
 // Any provider's own form: not only Entra's GUIDs.
-const clientIdSetting = z.string(required).trim().min(1, 'must not be empty');
+export const clientIdSetting = z.string(required).trim().min(1, 'must not be empty');
 
 // How the app proves itself at the provider's token endpoint. Unset or `secret`: OIDC_CLIENT_SECRET.
 // `federated`: a token the platform issues to the workload, sent as a client assertion (an Entra ID
@@ -99,7 +103,7 @@ function checkClientAuth(config: ClientAuthSettings, context: z.RefinementCtx): 
 const alongsideOtherProblems = { when: () => true };
 
 // Optional. `false`: no OpenID Connect provider; people sign in with an email address and password
-// the app keeps (Admin → Users), and the OIDC_* settings are not read. `true`: the provider. Left out:
+// the app keeps (Admin → Users & SSO), and the OIDC_* settings are not read. `true`: the provider. Left out:
 // the provider when any of its settings is set, else local users (see oidcEnabled).
 const oidcEnabledSetting = z.stringbool({ error: 'must be true or false' });
 // With local users: the first password of the first Admin, whom the app creates when it has no
@@ -113,11 +117,16 @@ const initialAdminPasswordSetting = z
   )
   .optional();
 
+// With SSO set up in the app (Admin → Users & SSO): true turns it off at startup and keeps it off, for
+// when the provider no longer works. INITIAL_ADMIN_PASSWORD then also gives a new first Admin.
+const ssoRecoverySetting = z.stringbool({ error: 'must be true or false' }).optional();
+
 /**
  * Whether the configuration signs in with an OpenID Connect provider. OIDC_ENABLED decides when it
  * is set. Without it, any provider setting, an old name included, means the provider: a host that
  * uses one keeps it, and one that is half configured is told what is missing instead of quietly
- * opening with local users. With none of them, local users.
+ * opening with local users. With none of them, local users, or SSO once an Admin turns it on in the
+ * app (see auth/sso-service.ts).
  */
 function oidcEnabled(env: NodeJS.ProcessEnv): boolean {
   const set = withoutEmpty(env);
@@ -275,6 +284,7 @@ const testSchema = z
     OIDC_ENABLED: oidcEnabledSetting.default(true),
     INITIAL_ADMIN_PASSWORD: initialAdminPasswordSetting,
     LOCAL_ADMIN_PASSWORD: initialAdminPasswordSetting,
+    SSO_RECOVERY: ssoRecoverySetting,
     // The OIDC provider.
     OIDC_ISSUER: issuerSetting(/^https?$/).optional(),
     OIDC_CLIENT_ID: clientIdSetting.optional(),
@@ -436,6 +446,7 @@ function localSettings() {
     OIDC_ENABLED: oidcEnabledSetting.optional(),
     INITIAL_ADMIN_PASSWORD: initialAdminPasswordSetting,
     LOCAL_ADMIN_PASSWORD: initialAdminPasswordSetting,
+    SSO_RECOVERY: ssoRecoverySetting,
     AZURE_FEDERATED_TOKEN_FILE: federatedTokenFileSetting,
     ...databaseAuthSettings,
   };
@@ -539,7 +550,12 @@ export const localDevelopmentSettings = [
   'BACKEND_PORT',
 ] as const;
 /** Settings local sign-in reads when they are set. */
-const optionalLocalSettings = ['OIDC_ENABLED', 'INITIAL_ADMIN_PASSWORD', 'LOCAL_ADMIN_PASSWORD'];
+const optionalLocalSettings = [
+  'OIDC_ENABLED',
+  'INITIAL_ADMIN_PASSWORD',
+  'LOCAL_ADMIN_PASSWORD',
+  'SSO_RECOVERY',
+];
 /** The provider settings, not read with local users. */
 const oidcOnlySettings = [
   'OIDC_ISSUER',
@@ -778,6 +794,7 @@ export function ignoredSettings(env: NodeJS.ProcessEnv = process.env): string[] 
     ...oidcOnlySettings,
     'INITIAL_ADMIN_PASSWORD',
     'LOCAL_ADMIN_PASSWORD',
+    'SSO_RECOVERY',
   ]);
   return [...candidates].filter(
     (name) => name in set && (!read.includes(name) || unused.includes(name)),

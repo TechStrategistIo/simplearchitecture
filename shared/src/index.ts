@@ -30,6 +30,15 @@ export {
   type SignInMethodResponse,
   type UpdateLocalUserRequest,
 } from './users.js';
+export {
+  ssoTestOutcomes,
+  type SsoOffRequest,
+  type SsoProviderSettings,
+  type SsoSettings,
+  type SsoTestOutcome,
+  type SsoTestRequest,
+  type SsoTestResult,
+} from './sso.js';
 export type {
   CountsByReasonAndType,
   FoldedEndRelationship,

@@ -24,7 +24,7 @@ The repository's `deploy/compose/` folder holds `compose.yaml` and `example.env`
 3. Put an https proxy in front, such as Caddy or nginx, that serves `https://<APP_DOMAIN>`, forwards to `127.0.0.1:<APP_PORT>` and sets `X-Forwarded-For` and `X-Forwarded-Proto`. The port is open to this machine only: never expose it directly (see [Behind the https proxy](hosting.md#behind-the-https-proxy)).
 
 4. Open `https://<APP_DOMAIN>` and enter that first password. The app asks for your full name, your email address and a new password, and you sign in with your email address from then on.
-5. Delete the `INITIAL_ADMIN_PASSWORD` line from `.env` and run `docker compose up -d` again. Add your team under **Admin → Users** (see [The Admin space](admin.md#users)).
+5. Delete the `INITIAL_ADMIN_PASSWORD` line from `.env` and run `docker compose up -d` again. Add your team under **Admin → Users & SSO** (see [The Admin space](admin.md#users)).
 
 A new database starts with [a made-up demo model](admin.md#the-demo-model) to explore.
 
@@ -47,7 +47,9 @@ Write each value without quotes, and with no comment after it. Compose stops wit
 
 ### With your own provider
 
-To sign people in with your OpenID Connect provider instead of the app's own users (see [Sign-in and roles](sign-in.md)), no change to `compose.yaml` is needed:
+People can sign in with your OpenID Connect provider instead of the app's own users (see [Sign-in and roles](sign-in.md)). The simplest way is to turn it on in the app, without changing `.env`: see [Turn SSO on in the app](sign-in.md#turn-sso-on-in-the-app).
+
+To set the provider in `.env` instead, no change to `compose.yaml` is needed:
 
 1. Register `https://<APP_DOMAIN>/auth/callback` as the redirect address with your provider.
 2. In `.env`, delete the `INITIAL_ADMIN_PASSWORD` line, remove the `#` before the seven `OIDC_` lines at the end and fill them in.

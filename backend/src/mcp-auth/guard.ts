@@ -54,8 +54,9 @@ export function mcpTokenGuard(
     if (
       check.kind === 'unknown' &&
       token !== undefined &&
-      agents?.enabled === true &&
-      !isSecretOf('access', token)
+      agents !== undefined &&
+      !isSecretOf('access', token) &&
+      (await agents.enabled())
     ) {
       check = await agents.check(token);
     }

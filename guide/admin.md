@@ -1,8 +1,8 @@
 # The Admin space
 
-For Admins: what each Admin page does. The pages are listed at the top of the Admin space: Models, Properties, Users (only without a sign-in provider), Database, Branding, Connected apps and Logs.
+For Admins: what each Admin page does. The pages are listed at the top of the Admin space: Models, Properties, Users & SSO, Database, Branding, Connected apps and Logs.
 
-With a sign-in provider, people and their roles aren't managed here: they come from the provider. See [Sign-in and roles](sign-in.md).
+With SSO, people and their roles aren't managed here: they come from your sign-in provider. See [Sign-in and roles](sign-in.md).
 
 ## Models
 
@@ -48,9 +48,19 @@ The preview shows the header in Light and Dark and the browser tab with your cha
 
 Element types, states and status colours never change with branding.
 
-## Users
+## Users & SSO
 
-**Admin → Users** is there only when the app signs people in without a provider (the default, see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)). It lists who can sign in, with their full name, email address, roles and status.
+**Admin → Users & SSO** sets how people sign in: with single sign-on (SSO) through your organisation's OpenID Connect provider, or with local users. It is one or the other.
+
+### Single sign-on
+
+The **Enabled** switch opens the provider's fields and closes the local users, or the other way round. SSO itself goes on with **Test and turn on**, after a sign-in at the provider that gives you the Admin role, so a wrong setting can't lock anyone out. Turning it off asks for a local Admin's email address and password. The steps are in [Turn SSO on in the app](sign-in.md#turn-sso-on-in-the-app).
+
+When the host's `OIDC_*` settings set the provider, the page shows them and they can't be changed here. Turning SSO on or off and changing its settings is recorded in the audit trail, never with the client secret.
+
+### Users
+
+**Local users** lists who can sign in while SSO is off, with their full name, email address, roles and status. While SSO is on, the list is there to read only.
 
 - **Add user**: a full name, the email address they sign in with, and one or more roles. Roles add up: Modeller includes what a Viewer can do, and Admin includes both (see [The roles](sign-in.md#the-roles)). An email address belongs to one user. The app makes a random first password and shows it once, with a **Copy** button. Give it to the person in person or by phone; they choose their own at their first sign-in.
 - **Edit** (the pencil): change the full name, email address or roles, or turn **Can sign in** off to disable the account. A change of roles, or turning sign-in off, signs the person out at once.

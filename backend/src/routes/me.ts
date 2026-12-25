@@ -1,11 +1,6 @@
-import {
-  roles,
-  spaces,
-  spacesForRoles,
-  type MeResponse,
-  type SignInMethod,
-} from '@simplearchitecture/shared';
+import { roles, spaces, spacesForRoles, type MeResponse } from '@simplearchitecture/shared';
 import type { FastifyPluginAsync } from 'fastify';
+import type { SsoService } from '../auth/sso-service.js';
 
 const meResponseSchema = {
   type: 'object',
@@ -22,7 +17,7 @@ const meResponseSchema = {
 
 /** The signed-in user: name, email, roles, the spaces those roles open, and how they signed in. */
 export const meRoutes =
-  (signIn: SignInMethod): FastifyPluginAsync =>
+  (sso: SsoService): FastifyPluginAsync =>
   async (app) => {
     app.get<{ Reply: MeResponse }>(
       '/api/me',
@@ -36,7 +31,7 @@ export const meRoutes =
           email: user.email,
           roles: user.roles,
           spaces: spacesForRoles(user.roles),
-          signIn,
+          signIn: (await sso.current()).method,
         };
       },
     );

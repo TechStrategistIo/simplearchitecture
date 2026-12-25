@@ -512,7 +512,7 @@ h4 {
   justify-content: center;
 }
 
-/* The roles of a local user, one checkbox each (Admin → Users). */
+/* The roles of a local user, one checkbox each (Admin → Users & SSO). */
 .role-choice {
   min-width: 0;
   margin-inline: 0;

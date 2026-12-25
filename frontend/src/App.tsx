@@ -71,12 +71,6 @@ function SpaceGate({ space, children }: { space: Space; children: ReactNode }) {
   return me.spaces.includes(space) ? children : <NoAccessPage space={space} />;
 }
 
-/** Admin → Users: only with local users. With a provider, users are managed there. */
-function LocalUsersOnly({ children }: { children: ReactNode }) {
-  const me = useMe();
-  return me.signIn === 'local' ? children : <NotFoundPage />;
-}
-
 /** Lands on the first space the user can use, or explains that they have none. */
 function Home() {
   const me = useMe();
@@ -186,11 +180,9 @@ function SignedInRoutes() {
           <Route
             path="users"
             element={
-              <LocalUsersOnly>
-                <Lazy>
-                  <UsersPage />
-                </Lazy>
-              </LocalUsersOnly>
+              <Lazy>
+                <UsersPage />
+              </Lazy>
             }
           />
         </Route>

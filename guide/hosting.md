@@ -7,7 +7,7 @@ For hosts: how to run the SimpleArchitecture image on any container host, such a
 SimpleArchitecture is one container image: the API, which also serves the web app, so everything shares one address. Next to it you need:
 
 - a PostgreSQL database (see [Database](database.md));
-- for sign-in, nothing (the app keeps its own local users) or an OpenID Connect provider (see [Sign-in and roles](sign-in.md));
+- for sign-in, nothing (the app keeps its own local users) or an OpenID Connect provider, set up in the app or in the settings (see [Sign-in and roles](sign-in.md));
 - an https proxy or ingress in front of the container. The host's own (App Service, Container Apps, a Kubernetes ingress) is fine.
 
 ## Pull the image
@@ -43,13 +43,14 @@ The image needs `APP_DOMAIN`, `DATABASE_URL` and `SESSION_SECRET`, and the setti
 
 **Sign-in with local users** is the default, and needs only `INITIAL_ADMIN_PASSWORD` for the first start: 12 characters or more, the first password of the first Admin. Remove it after the first sign-in. See [Sign-in without a provider](sign-in.md#sign-in-without-a-provider).
 
-**Sign-in with your provider** needs all seven `OIDC_*` settings. How to get the provider's values is in [Sign-in and roles](sign-in.md), and for Microsoft Entra ID in [Azure examples](azure.md#microsoft-entra-id).
+**Sign-in with your provider** can be turned on in the app, without any setting (see [Turn SSO on in the app](sign-in.md#turn-sso-on-in-the-app)). To set it on the host instead, all seven `OIDC_*` settings are needed. How to get the provider's values is in [Sign-in and roles](sign-in.md), and for Microsoft Entra ID in [Azure examples](azure.md#microsoft-entra-id).
 
 If a required setting is missing or invalid, the container refuses to start. With any `OIDC_*` setting filled in, all seven are required, so a provider that is half set up never falls back to local users. Its log names the settings that are wrong, never their values. Other settings aren't read.
 
 **Optional settings,** for hosts that need them; a standard host sets none:
 
-- `OIDC_ENABLED`: `false` uses local users even when `OIDC_*` settings are there, and they are then not read; `true` requires the provider.
+- `OIDC_ENABLED`: `false` leaves the `OIDC_*` settings unread, so people sign in with local users, or with SSO when an Admin turned it on in the app; `true` requires the provider in the settings.
+- `SSO_RECOVERY`: `true` turns off SSO that was set up in the app, for when nobody can sign in with it. Remove it afterwards. See [Turn SSO on in the app](sign-in.md#turn-sso-on-in-the-app).
 - `TRUST_PROXY`: the number of proxies in front of the app, when there is more than one (see [Behind the https proxy](#behind-the-https-proxy)).
 - On Azure Kubernetes Service with Workload Identity: `OIDC_CLIENT_AUTH` and `DATABASE_AUTH`, to run without a client secret or a database password (see [Azure examples](azure.md#azure-kubernetes-service-with-workload-identity)).
 

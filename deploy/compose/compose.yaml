@@ -51,6 +51,8 @@ services:
       # missing (docker compose logs app). An empty value counts as not set.
       OIDC_ENABLED: ${OIDC_ENABLED:-}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+      # true turns off SSO that was set up in the app (Admin → Users & SSO), if nobody can sign in.
+      SSO_RECOVERY: ${SSO_RECOVERY:-}
       LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}

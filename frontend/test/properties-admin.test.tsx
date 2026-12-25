@@ -117,7 +117,15 @@ describe('Admin → Properties', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Models', 'Properties', 'Database', 'Branding', 'Connected apps', 'Logs']);
+    ).toEqual([
+      'Models',
+      'Properties',
+      'Users & SSO',
+      'Database',
+      'Branding',
+      'Connected apps',
+      'Logs',
+    ]);
     expect(document.title).toBe('Properties – Admin – SimpleArchitecture');
     for (const who of [modeller, viewer]) {
       document.body.innerHTML = '';

@@ -6,15 +6,16 @@ import type {
   NewLocalUserResult,
 } from '@simplearchitecture/shared';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
+import type { SsoService } from '../auth/sso-service.js';
 import { errorBody } from '../errors.js';
 import { rateLimit, RateLimiter } from '../rate-limit.js';
 import { UserRequestError, type LocalUserService } from '../users/user-service.js';
 import { requireMediaType } from './body.js';
 
 /**
- * Local users (without a provider only): Admin → Users, and a signed-in user's own password. The
- * rules are in LocalUserService; these routes only translate. With a provider, none of these
- * routes exist.
+ * Local users: Admin → Users & SSO, and a signed-in user's own password. The rules are in
+ * LocalUserService; these routes only translate. While people sign in with a provider (SSO), the
+ * local users can be listed but not changed.
  */
 
 const admin = { access: { space: 'admin' } } as const;
@@ -49,7 +50,19 @@ function audit(request: FastifyRequest, action: string, targetUserId?: string): 
   );
 }
 
-export function userRoutes(users: LocalUserService, now: () => number): FastifyPluginAsync {
+export const localUsersOffMessage =
+  "Local users can't be changed while SSO is on: people sign in with the provider.";
+
+export function userRoutes(
+  users: LocalUserService,
+  sso: SsoService,
+  now: () => number,
+): FastifyPluginAsync {
+  const localOnly = async (_request: FastifyRequest, reply: FastifyReply) => {
+    if ((await sso.current()).method !== 'local') {
+      return reply.code(409).send(errorBody(409, localUsersOffMessage));
+    }
+  };
   const passwordChanges = rateLimit(
     new RateLimiter(passwordChangesPerMinute, 60_000, now),
     (request) => request.session?.user.id,
@@ -63,7 +76,7 @@ export function userRoutes(users: LocalUserService, now: () => number): FastifyP
     // The answer holds the first password, this once: never logged, and no-store like all of /api.
     app.post<{ Reply: NewLocalUserResult | ApiError }>(
       '/api/users',
-      { config: admin, bodyLimit, onRequest: jsonOnly },
+      { config: admin, bodyLimit, onRequest: [jsonOnly, localOnly] },
       async (request, reply) => {
         try {
           const { user, password } = await users.create(request.body);
@@ -77,7 +90,7 @@ export function userRoutes(users: LocalUserService, now: () => number): FastifyP
 
     app.patch<{ Params: IdParams; Reply: LocalUserResult | ApiError }>(
       '/api/users/:id',
-      { config: admin, bodyLimit, onRequest: jsonOnly },
+      { config: admin, bodyLimit, onRequest: [jsonOnly, localOnly] },
       async (request, reply) => {
         try {
           const user = await users.update(request.params.id, request.body, actorOf(request).id);
@@ -92,7 +105,7 @@ export function userRoutes(users: LocalUserService, now: () => number): FastifyP
     // No fields: the app makes the new first password, and gives it in the answer, this once.
     app.post<{ Params: IdParams; Reply: FirstPasswordResult | ApiError }>(
       '/api/users/:id/password',
-      { config: admin, bodyLimit },
+      { config: admin, bodyLimit, onRequest: localOnly },
       async (request, reply) => {
         try {
           const password = await users.resetPassword(
@@ -110,7 +123,7 @@ export function userRoutes(users: LocalUserService, now: () => number): FastifyP
 
     app.delete<{ Params: IdParams }>(
       '/api/users/:id',
-      { config: admin },
+      { config: admin, onRequest: localOnly },
       async (request, reply) => {
         try {
           await users.remove(request.params.id, actorOf(request).id);
@@ -124,7 +137,7 @@ export function userRoutes(users: LocalUserService, now: () => number): FastifyP
 
     app.post(
       '/api/me/password',
-      { config: signedIn, bodyLimit, onRequest: [jsonOnly, passwordChanges] },
+      { config: signedIn, bodyLimit, onRequest: [jsonOnly, localOnly, passwordChanges] },
       async (request, reply) => {
         const actor = actorOf(request);
         try {

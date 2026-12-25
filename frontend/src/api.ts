@@ -2,6 +2,7 @@ import {
   isHexColour,
   isRole,
   isLogLevelName,
+  roles,
   validProductTitle,
   type AboutResponse,
   type ApiError,
@@ -19,6 +20,11 @@ import type {
   NewLocalUserRequest,
   NewLocalUserResult,
   SignInMethodResponse,
+  SsoOffRequest,
+  SsoProviderSettings,
+  SsoSettings,
+  SsoTestRequest,
+  SsoTestResult,
   UpdateLocalUserRequest,
   AdminConnectedApp,
   AdminConnectedAppList,
@@ -1207,6 +1213,64 @@ export async function changeOwnPassword(change: ChangePasswordRequest): Promise<
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(change),
+  });
+}
+
+function isSsoProviderSettings(value: unknown): value is SsoProviderSettings {
+  if (!isObject(value) || !isObject(value.roleValues)) return false;
+  const { roleValues } = value;
+  return (
+    isString(value.issuer) &&
+    isString(value.clientId) &&
+    isString(value.rolesClaim) &&
+    roles.every((role) => isString(roleValues[role]))
+  );
+}
+
+function isSsoSettings(value: unknown): value is SsoSettings {
+  return (
+    isObject(value) &&
+    typeof value.enabled === 'boolean' &&
+    (value.managedBy === 'app' || value.managedBy === 'host') &&
+    typeof value.recovery === 'boolean' &&
+    typeof value.hasClientSecret === 'boolean' &&
+    isString(value.redirectUri) &&
+    (value.settings === null || isSsoProviderSettings(value.settings)) &&
+    (value.draft === null || isSsoProviderSettings(value.draft))
+  );
+}
+
+/** GET /api/sso (Admin): whether SSO is on, and its settings without the client secret. */
+export async function getSsoSettings(signal?: AbortSignal): Promise<SsoSettings> {
+  const body = await json(await request('/api/sso', signal ? { signal } : {}));
+  if (!isSsoSettings(body)) {
+    throw new ApiRequestError(200, 'The server sent unexpected SSO settings.');
+  }
+  return body;
+}
+
+/** POST /api/sso/test (Admin): the provider's address for the test sign-in, which turns SSO on. */
+export async function startSsoTest(test: SsoTestRequest): Promise<string> {
+  const body = await json(
+    await request('/api/sso/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(test),
+    }),
+  );
+  const location = (body as Partial<SsoTestResult> | null)?.location;
+  if (!isString(location) || !/^https?:\/\//.test(location)) {
+    throw new ApiRequestError(200, 'The server sent no address for the test sign-in.');
+  }
+  return location;
+}
+
+/** POST /api/sso/off (Admin), with a local Admin's sign-in: signs them in and everyone else out. */
+export async function turnSsoOff(off: SsoOffRequest): Promise<void> {
+  await request('/api/sso/off', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(off),
   });
 }
 

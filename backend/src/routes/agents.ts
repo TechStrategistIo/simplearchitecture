@@ -221,7 +221,7 @@ export function agentRoutes(
       '/api/admin/autonomous-agents',
       { config: admin },
       async () => ({
-        enabled: agents.enabled,
+        enabled: await agents.enabled(),
         agents: (await agents.list()).map(autonomousAgentOf),
       }),
     );

@@ -1,4 +1,4 @@
-import type { LocalUser, MeResponse } from '@simplearchitecture/shared';
+import type { LocalUser, MeResponse, SsoSettings } from '@simplearchitecture/shared';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,16 @@ const localMethod: Handler = ({ url }) =>
 const firstTime: Handler = ({ url }) =>
   url === '/api/sign-in-method' ? Response.json({ method: 'local', firstSignIn: true }) : undefined;
 const signedOut = () => apiError(401, 'Unauthorized');
+
+const ssoOff: SsoSettings = {
+  enabled: false,
+  managedBy: 'app',
+  recovery: false,
+  settings: null,
+  hasClientSecret: false,
+  draft: null,
+  redirectUri: 'https://architecture.example.com/auth/callback',
+};
 
 const madeUpUsers: LocalUser[] = [
   {
@@ -205,11 +215,12 @@ describe('the very first sign-in', () => {
   });
 });
 
-describe('Admin → Users', () => {
+describe('Admin → Users & SSO: local users', () => {
   const usersApi =
     (onCreate?: (body: unknown) => void): Handler =>
     ({ url, method, body }) => {
       if (url === '/api/users' && method === 'GET') return Response.json({ users: madeUpUsers });
+      if (url === '/api/sso') return Response.json(ssoOff);
       if (url === '/api/users' && method === 'POST') {
         onCreate?.(bodyOf(body));
         return Response.json(
@@ -226,14 +237,16 @@ describe('Admin → Users', () => {
   it('lists the users, with their roles and whether they can sign in', async () => {
     stubApi(localAdmin, usersApi());
     renderAt('/admin/users');
-    const table = await screen.findByRole('table', { name: 'Users' });
+    const table = await screen.findByRole('table', { name: 'Local users' });
     const rows = within(table).getAllByRole('row');
     expect(rows).toHaveLength(3);
     expect(rows[1]?.textContent).toContain('Made-up Admin');
     expect(rows[1]?.textContent).toContain('Admin, Viewer');
     expect(rows[1]?.textContent).toContain('Active');
     expect(rows[2]?.textContent).toContain("Can't sign in");
-    expect(screen.getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('/admin/users');
+    expect(screen.getByRole('link', { name: 'Users & SSO' }).getAttribute('href')).toBe(
+      '/admin/users',
+    );
     await expectNoSeriousAxeViolations();
   });
 
@@ -296,6 +309,7 @@ describe('Admin → Users', () => {
     const saved = vi.fn();
     stubApi(localAdmin, ({ url, method, body }) => {
       if (url === '/api/users') return Response.json({ users: [older] });
+      if (url === '/api/sso') return Response.json(ssoOff);
       if (method !== 'PATCH') return undefined;
       saved(bodyOf(body));
       return Response.json({ user: { ...older, disabled: true } });
@@ -326,13 +340,6 @@ describe('Admin → Users', () => {
     expect(within(shown).getByLabelText<HTMLInputElement>('First password').value).toBe(
       'made-up-random-two',
     );
-  });
-
-  it('is not there with a provider: users are managed at the provider', async () => {
-    stubApi(admin);
-    renderAt('/admin/users');
-    expect(await screen.findByRole('heading', { name: /not found/i })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Users' })).toBeNull();
   });
 });
 

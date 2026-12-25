@@ -376,8 +376,9 @@ describe('the first start', () => {
     expect(res.headers.location).toBe(`${webOrigin}/admin/users`);
     const away = await target.inject({ method: 'GET', url: '/auth/login?returnTo=//evil.example' });
     expect(away.headers.location).toBe(`${webOrigin}/`);
-    // No provider: no callback.
-    expect((await target.inject({ method: 'GET', url: '/auth/callback' })).statusCode).toBe(404);
+    // No sign-in at a provider to come back from.
+    const callback = await target.inject({ method: 'GET', url: '/auth/callback' });
+    expect(callback.headers.location).toBe(`${webOrigin}/?signin=failed`);
   });
 });
 
@@ -748,9 +749,9 @@ describe('the routes with local users', () => {
     }
   });
 
-  it('do not exist with a provider', async () => {
+  it('need a sign-in with a provider too', async () => {
     app = await buildTestApp();
-    expect((await app.inject({ method: 'GET', url: '/api/users' })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/api/users' })).statusCode).toBe(401);
     expect((await app.inject({ method: 'GET', url: '/api/sign-in-method' })).json()).toEqual({
       method: 'oidc',
       firstSignIn: false,

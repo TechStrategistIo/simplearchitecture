@@ -1,15 +1,13 @@
 import type { ApiError, LocalSignInResult } from '@simplearchitecture/shared';
-import type { FastifyPluginAsync, onRequestAsyncHookHandler } from 'fastify';
+import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import type { Config } from '../config.js';
 import { errorBody } from '../errors.js';
 import type { OAuthService } from '../mcp-auth/oauth-service.js';
 import { rateLimit, RateLimiter } from '../rate-limit.js';
 import { requireMediaType } from '../routes/body.js';
 import { lockMinutes, maxFailedAttempts, type LocalUserService } from '../users/user-service.js';
-import type { StartAgentSignIn } from './auth.js';
-import { safeReturnPath } from './return-to.js';
-import type { SessionStore } from './sessions.js';
+import type { StartAgentSignIn, StartSession } from './auth.js';
+import type { SsoService } from './sso-service.js';
 
 /**
  * Sign-in with an email address and password the app keeps: local users. The web app shows the
@@ -36,43 +34,23 @@ const signInSchema = z.strictObject({
     .optional(),
 });
 
+export const ssoOnMessage = 'People sign in with SSO now. Reload the page.';
+
 export interface LocalSignInDependencies {
-  config: Config;
+  sso: SsoService;
   users: LocalUserService;
-  sessions: SessionStore;
   now: () => number;
-  sessionCookie: string;
-  cookieOptions: { httpOnly: true; sameSite: 'lax'; secure: boolean; path: '/' };
-  /** The per-address limit on GET /auth/login, as with a provider. */
-  signInLimit: onRequestAsyncHookHandler;
+  startSession: StartSession;
 }
 
 export function localSignInRoutes(deps: LocalSignInDependencies): FastifyPluginAsync {
-  const { config, users, sessions, now, sessionCookie, cookieOptions } = deps;
+  const { sso, users, now, startSession } = deps;
   const attempts = rateLimit(
     new RateLimiter(localSignInsPerMinute, 60_000, now),
     (request) => request.ip,
     { message: tooManySignInsMessage },
   );
   return async (auth) => {
-    // A sign-out form posts an empty urlencoded body. Accept and ignore it, here only.
-    auth.addContentTypeParser(
-      'application/x-www-form-urlencoded',
-      { parseAs: 'string', bodyLimit: 1024 },
-      (_request, _body, done) => {
-        done(null, undefined);
-      },
-    );
-
-    // The form is the web app's own page: a link to /auth/login goes back to where it pointed,
-    // and the page asks for the email address and password there.
-    auth.get<{ Querystring: { returnTo?: unknown } }>(
-      '/auth/login',
-      { config: { access: 'public', rateLimit: deps.signInLimit } },
-      async (request, reply) =>
-        reply.redirect(`${config.WEB_ORIGIN}${safeReturnPath(request.query.returnTo)}`, 302),
-    );
-
     auth.post<{ Reply: LocalSignInResult | ApiError }>(
       '/auth/local/login',
       {
@@ -92,6 +70,8 @@ export function localSignInRoutes(deps: LocalSignInDependencies): FastifyPluginA
               errorBody(400, 'Reload the page and sign in with your email address and password.'),
             );
         }
+        const { method, revision } = await sso.current();
+        if (method !== 'local') return reply.code(409).send(errorBody(409, ssoOnMessage));
         const { email, password, setup } = body.data;
         const outcome = await users.signIn(email, password, setup);
         switch (outcome.kind) {
@@ -104,14 +84,9 @@ export function localSignInRoutes(deps: LocalSignInDependencies): FastifyPluginA
           case 'setup-refused':
             return reply.code(422).send(errorBody(422, outcome.message));
           case 'signed-in': {
-            // Session fixation defence: drop any session the browser brought, then a fresh id.
-            const previous = request.cookies[sessionCookie];
-            if (previous !== undefined) await sessions.destroy(previous);
-            const session = await sessions.create(outcome.user);
-            reply.setCookie(sessionCookie, session.id, {
-              ...cookieOptions,
-              maxAge: Math.floor(sessions.timeouts.absoluteMs / 1000),
-            });
+            if (!(await startSession(request, reply, outcome.user, revision))) {
+              return reply.code(409).send(errorBody(409, ssoOnMessage));
+            }
             request.log.info(
               { userId: outcome.user.id, roles: outcome.user.roles, signIn: 'local' },
               'signed in',
@@ -121,14 +96,6 @@ export function localSignInRoutes(deps: LocalSignInDependencies): FastifyPluginA
         }
       },
     );
-
-    auth.post('/auth/logout', { config: { access: 'public' } }, async (request, reply) => {
-      const id = request.cookies[sessionCookie];
-      const ended = id === undefined ? undefined : await sessions.destroy(id);
-      reply.clearCookie(sessionCookie, cookieOptions);
-      if (ended) request.log.info({ userId: ended.user.id }, 'signed out');
-      return reply.redirect(`${config.WEB_ORIGIN}/`, 303);
-    });
   };
 }
 

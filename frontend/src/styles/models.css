@@ -644,6 +644,15 @@ th[aria-sort] .sort {
   text-decoration: none;
 }
 
+/* On a phone the tabs go on over a second line, each label whole. */
+.admin-nav ul {
+  flex-wrap: wrap;
+}
+
+.admin-nav a {
+  white-space: nowrap;
+}
+
 .admin-nav a:hover,
 .help-nav a:hover {
   color: var(--text);
@@ -953,7 +962,111 @@ th[aria-sort] .sort {
   text-indent: -2ch;
 }
 
-/* Admin → Users (local users only). */
+/* Admin → Users & SSO: the SSO card, and the local users under it. */
+.sso-card {
+  padding: 20px;
+}
+
+.sso-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.sso-card h2,
+.local-users-head h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.sso-head p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+}
+
+.sso-switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sso-switch:has(input:disabled) {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.sso-switch input.switch:disabled {
+  opacity: 0.6;
+}
+
+.sso-card .d-form,
+.sso-card > .alert,
+.sso-note {
+  margin: 16px 0 0;
+}
+
+.sso-note {
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+.sso-fields {
+  min-width: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.sso-card .sso-fields:disabled input:not([type='radio'], [type='checkbox']) {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.sso-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.sso-grid .field + .field {
+  margin-top: 0;
+}
+
+.sso-roles {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 16px;
+}
+
+.sso-actions {
+  margin-top: 20px;
+}
+
+/* Room for the last field's focus ring, which the scrolling body would cut off. */
+.sso-off-dialog .property-dialog-body {
+  margin-inline: -4px;
+  padding: 0 4px 20px;
+}
+
+.local-users-head {
+  margin: 28px 0 12px;
+}
+
+@media (max-width: 720px) {
+  .sso-grid,
+  .sso-roles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .users-table .name-cell small {
   display: block;
 }

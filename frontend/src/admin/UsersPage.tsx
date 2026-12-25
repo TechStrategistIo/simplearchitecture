@@ -1,8 +1,16 @@
-import { maxDisplayNameLength, roles, type LocalUser, type Role } from '@simplearchitecture/shared';
+import {
+  maxDisplayNameLength,
+  roles,
+  type LocalUser,
+  type Role,
+  type SsoSettings,
+} from '@simplearchitecture/shared';
 import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   ApiRequestError,
   createLocalUser,
+  getSsoSettings,
   listLocalUsers,
   removeLocalUser,
   resetLocalUserPassword,
@@ -13,15 +21,21 @@ import { usePageTitle } from '../branding';
 import { Icon } from '../icons';
 import { Modal } from '../modelling/dialogs';
 import { AdminNav } from './AdminNav';
+import { SsoCard, ssoOutcomeOf } from './SsoCard';
 
 /**
- * Admin → Users, with local users only: who can sign in (by email address), with which roles. An Admin adds a user and
- * gets a random first password to pass on, which the user changes at their first sign-in; changes
- * their name, email, roles or whether they can sign in; gives a new first password; or removes them.
- * The server keeps at least one enabled Admin.
+ * Admin → Users & SSO: how people sign in. SSO at the top (see SsoCard), and the local users, who
+ * sign in by email address while SSO is off. An Admin adds a user and gets a random first password
+ * to pass on, which the user changes at their first sign-in; changes their name, email, roles or
+ * whether they can sign in; gives a new first password; or removes them. While SSO is on, or being
+ * set up, the local users are shown but can't be changed. The server keeps at least one enabled
+ * Admin.
  */
 
-type Load = { status: 'loading' } | { status: 'ready'; users: LocalUser[] } | { status: 'error' };
+type Load =
+  | { status: 'loading' }
+  | { status: 'ready'; users: LocalUser[]; sso: SsoSettings }
+  | { status: 'error' };
 
 type Open =
   | { kind: 'add' }
@@ -318,7 +332,14 @@ function FirstPasswordDialog({
 }
 
 export function UsersPage() {
-  usePageTitle('Users – Admin');
+  usePageTitle('Users & SSO – Admin');
+  const [search, setSearch] = useSearchParams();
+  // How a test sign-in ended. Kept here and taken out of the address, so a reload doesn't repeat it.
+  const [outcome] = useState(() => ssoOutcomeOf(search.get('sso')));
+  // The switch, once an Admin moves it or a test failed; until then what the server says.
+  const [ssoSwitch, setSsoSwitch] = useState<boolean | null>(
+    outcome !== null && outcome !== 'on' ? true : null,
+  );
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [open, setOpen] = useState<Open | null>(null);
   // The remove and new-password confirmations: one is open at a time.
@@ -328,9 +349,9 @@ export function UsersPage() {
   const heading = useRef<HTMLHeadingElement>(null);
 
   const reload = useCallback((signal?: AbortSignal) => {
-    listLocalUsers(signal)
-      .then((users) => {
-        setLoad({ status: 'ready', users });
+    Promise.all([listLocalUsers(signal), getSsoSettings(signal)])
+      .then(([users, sso]) => {
+        setLoad({ status: 'ready', users, sso });
       })
       .catch(() => {
         if (!signal?.aborted) setLoad({ status: 'error' });
@@ -345,7 +366,18 @@ export function UsersPage() {
     };
   }, [reload]);
 
+  useEffect(() => {
+    if (search.has('sso')) {
+      setSearch({}, { replace: true });
+    }
+  }, [search, setSearch]);
+
   const users = load.status === 'ready' ? load.users : [];
+  const sso = load.status === 'ready' ? load.sso : null;
+  // Recovery and the host's settings leave nothing to switch.
+  const ssoOn =
+    sso !== null &&
+    (sso.managedBy === 'host' || sso.recovery ? sso.enabled : (ssoSwitch ?? sso.enabled));
 
   const done = (text: string) => {
     setOpen(null);
@@ -392,20 +424,10 @@ export function UsersPage() {
         <div className="page-head">
           <div>
             <h1 ref={heading} tabIndex={-1}>
-              Users
+              Users &amp; SSO
             </h1>
-            <p>Who can sign in, and with which roles.</p>
+            <p>How people sign in: with SSO, or with local users.</p>
           </div>
-          <button
-            className="btn primary"
-            type="button"
-            onClick={() => {
-              setOpen({ kind: 'add' });
-            }}
-          >
-            <Icon name="plus" size="sm" />
-            Add user
-          </button>
         </div>
 
         <p className="vh" role="status">
@@ -422,7 +444,7 @@ export function UsersPage() {
           <div className="table-card load-error" role="alert">
             <Icon name="alert" />
             <p>
-              <b>Couldn&apos;t load the users.</b>
+              <b>Couldn&apos;t load the users and SSO.</b>
             </p>
             <button
               className="btn"
@@ -436,10 +458,39 @@ export function UsersPage() {
           </div>
         )}
 
+        {sso !== null && (
+          <>
+            <SsoCard sso={sso} outcome={outcome} on={ssoOn} onSwitch={setSsoSwitch} />
+            <div className="page-head local-users-head">
+              <div>
+                <h2>Local users</h2>
+                <p>
+                  {!ssoOn
+                    ? 'Who can sign in, and with which roles.'
+                    : sso.enabled
+                      ? "Off while SSO is on: local users can't sign in or be changed. They are kept for when SSO is turned off."
+                      : "Can't be changed while you set up SSO. Turn the switch off to change them."}
+                </p>
+              </div>
+              <button
+                className="btn primary"
+                type="button"
+                disabled={ssoOn}
+                onClick={() => {
+                  setOpen({ kind: 'add' });
+                }}
+              >
+                <Icon name="plus" size="sm" />
+                Add user
+              </button>
+            </div>
+          </>
+        )}
+
         {users.length > 0 && (
           <div className="table-card">
             <table className="models-table users-table">
-              <caption className="vh">Users</caption>
+              <caption className="vh">Local users</caption>
               <thead>
                 <tr>
                   <th scope="col">Full name</th>
@@ -453,7 +504,7 @@ export function UsersPage() {
               </thead>
               <tbody>
                 {users.map((user) => (
-                  <tr key={user.id} className={user.disabled ? 'is-disabled' : undefined}>
+                  <tr key={user.id} className={user.disabled || ssoOn ? 'is-disabled' : undefined}>
                     <td className="name-cell">
                       <span className="cut" title={user.name}>
                         <bdi>{user.name}</bdi>
@@ -473,6 +524,7 @@ export function UsersPage() {
                       <button
                         type="button"
                         className="icon-btn"
+                        disabled={ssoOn}
                         aria-label={`Edit ${user.name}`}
                         title={`Edit ${user.name}`}
                         onClick={() => {
@@ -484,6 +536,7 @@ export function UsersPage() {
                       <button
                         type="button"
                         className="icon-btn"
+                        disabled={ssoOn}
                         aria-label={`New password for ${user.name}`}
                         title={`New password for ${user.name}`}
                         onClick={() => {
@@ -496,6 +549,7 @@ export function UsersPage() {
                       <button
                         type="button"
                         className="icon-btn danger-hover"
+                        disabled={ssoOn}
                         aria-label={`Remove ${user.name}`}
                         title={`Remove ${user.name}`}
                         onClick={() => {

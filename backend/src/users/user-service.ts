@@ -210,12 +210,18 @@ export class LocalUserService {
   /**
    * At startup: with no users, creates the first Admin with `initialPassword`, to be changed at
    * their first sign-in. Throws LocalSetupError when there are no users and no usable password.
+   * `recovery` (SSO_RECOVERY) creates one next to the users there are, for when no Admin knows a
+   * local password any more: they sign in as `admin`.
    */
-  async ensureDefaultAdmin(initialPassword: string | undefined): Promise<'created' | 'exists'> {
+  async ensureDefaultAdmin(
+    initialPassword: string | undefined,
+    recovery = false,
+  ): Promise<'created' | 'exists'> {
     const [row] = await this.#db.query<{ count: number }>(
       'select count(*)::int as count from local_users',
     );
-    if ((row?.count ?? 0) > 0) return 'exists';
+    const first = (row?.count ?? 0) === 0;
+    if (!first && (!recovery || initialPassword === undefined)) return 'exists';
     if (initialPassword === undefined) {
       throw new LocalSetupError(
         'Local sign-in has no users yet. Set INITIAL_ADMIN_PASSWORD to the first password of the first Admin and start again.',
@@ -224,10 +230,17 @@ export class LocalUserService {
     const problem = passwordProblem(initialPassword);
     if (problem !== undefined) throw new LocalSetupError(`INITIAL_ADMIN_PASSWORD: ${problem}`);
     // Another instance may be doing the same: the first one wins, the other changes nothing.
+    // A recovery takes over an `admin` that is still there, so the password on the host always works.
     await this.#db.query(
       `insert into local_users (id, user_name, display_name, email, roles, password_hash, must_change_password)
        values ($1::uuid, $2, $3, null, array['Admin'], $4, true)
-       on conflict (user_name) do nothing`,
+       on conflict (user_name) do ${
+         recovery
+           ? `update set password_hash = excluded.password_hash, roles = excluded.roles,
+                must_change_password = true, disabled = false, failed_attempts = 0,
+                locked_until = null, updated_at = now()`
+           : 'nothing'
+       }`,
       [
         randomUUID(),
         initialAdminMark,
