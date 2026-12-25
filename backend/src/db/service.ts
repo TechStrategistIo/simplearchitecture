@@ -10,6 +10,7 @@ import {
   type Db,
   type Queryable,
 } from './db.js';
+import { addDemoModel } from '../models/demo-model.js';
 import { standardNameClashes } from '../properties/property-store.js';
 import { entraTokenPassword, entraUnreachable } from './entra-token.js';
 import {
@@ -19,6 +20,7 @@ import {
   MigrationError,
   type Migration,
 } from './migrate.js';
+import { upgradeSteps } from './upgrades.js';
 
 /** How long Test connection waits. */
 export const connectionTestTimeoutMs = 5_000;
@@ -115,6 +117,15 @@ export async function warnAboutNameClashes(db: Queryable, log: DatabaseLogger): 
   }
 }
 
+/** Applies the missing migrations. A new database also gets the demo model, once. */
+export async function prepareDatabase(
+  db: Db,
+  migrations: readonly Migration[],
+  log: DatabaseLogger,
+): Promise<number> {
+  return migrate(db, migrations, upgradeSteps, (tx) => addDemoModel(tx, log));
+}
+
 /** The database can't be used at startup. The message is safe to print (no URL or password). */
 export class DatabaseStartError extends Error {
   override name = 'DatabaseStartError';
@@ -152,9 +163,9 @@ export class DatabaseService {
   }
 
   /**
-   * Connects with DATABASE_URL and applies the migrations, before the API listens, waiting a
-   * bounded time for a database that isn't reachable yet. Throws DatabaseStartError or
-   * MigrationError with a safe message.
+   * Connects with DATABASE_URL and applies the migrations (a new database also gets the demo
+   * model), before the API listens, waiting a bounded time for a database that isn't reachable
+   * yet. Throws DatabaseStartError or MigrationError with a safe message.
    */
   static async connect(
     config: DatabaseConfig,
@@ -176,7 +187,7 @@ export class DatabaseService {
     });
     const migrations = loadMigrations();
     try {
-      const ran = await waitForDatabase(() => migrate(db, migrations), log, wait);
+      const ran = await waitForDatabase(() => prepareDatabase(db, migrations, log), log, wait);
       log.info({ ran, total: migrations.length }, 'database migrations checked');
       await warnAboutNameClashes(db, log);
     } catch (error) {

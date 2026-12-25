@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import {
   maxViewElements,
   storedModelKey,
+  type AddedElementProperty,
+  type AddedRelationshipProperty,
   type JgfDocument,
   type ModelAuthor,
   type ModelSummary,
@@ -406,6 +408,66 @@ function documentOf(row: FullModelRow, summary: ModelSummary): JgfDocument {
     .document as JgfDocument;
 }
 
+async function insertRows(tx: Queryable, summary: ModelSummary, rows: ModelRows): Promise<void> {
+  await tx.query(insertModel, [
+    summary.id,
+    summary.name,
+    summary.createdAt,
+    summary.createdBy.id,
+    summary.createdBy.name,
+    summary.nodeCount,
+    summary.edgeCount,
+    summary.sourceId ?? null,
+    JSON.stringify(rows.graph),
+    JSON.stringify(rows.metadata),
+    rows.hasNodes,
+    rows.hasEdges,
+  ]);
+  if (rows.elements.length > 0) {
+    await tx.query(insertElements, [summary.id, JSON.stringify(rows.elements)]);
+  }
+  if (rows.relationships.length > 0) {
+    await tx.query(insertRelationships, [summary.id, JSON.stringify(rows.relationships)]);
+  }
+}
+
+/**
+ * Stores a validated model under a new id, in the caller's transaction, and defines the custom
+ * keys on its relationships and elements that aren't defined yet (see ModelStore.save, which
+ * throws the same).
+ */
+export async function insertNewModel(
+  tx: Queryable,
+  document: JgfDocument,
+  createdBy: ModelAuthor,
+  {
+    now = Date.now,
+    maxModels = maxStoredModels,
+    maxModelBytes: maxBytes = maxModelBytes,
+  }: Omit<PostgresModelStoreOptions, 'log'> = {},
+): Promise<{
+  summary: ModelSummary;
+  added: { relationships: AddedRelationshipProperty[]; elements: AddedElementProperty[] };
+}> {
+  const summary = newSummary(randomUUID(), document, createdBy, now());
+  const stored = storedDocument(document, summary);
+  if (Buffer.byteLength(JSON.stringify(stored), 'utf8') > maxBytes) {
+    throw new ModelTooLargeError(maxBytes);
+  }
+  if (!isStorable(stored)) throw new ModelNotStorableError();
+  await tx.query('select pg_advisory_xact_lock($1::bigint)', [saveLock]);
+  const [counted] = await tx.query<{ count: number }>('select count(*)::int as count from models');
+  if ((counted?.count ?? 0) >= maxModels) throw new ModelStoreFullError(maxModels);
+  const rows = toRows(stored);
+  await insertRows(tx, summary, rows);
+  // Custom keys on its relationships and elements become defined properties, with the model.
+  const added = {
+    relationships: await defineKeysOf(tx, rows.relationships, createdBy),
+    elements: await defineElementKeysOf(tx, Object.values(stored.graph.nodes ?? {}), createdBy),
+  };
+  return { summary, added };
+}
+
 /**
  * Models in PostgreSQL: one row per model, plus one per element and per relationship. The
  * server-owned data are columns; everything else the JGF document holds is kept, so a model
@@ -475,23 +537,13 @@ export class PostgresModelStore implements ModelStore {
     createdBy: ModelAuthor,
     options: SaveOptions = {},
   ): Promise<ModelSummary> {
-    const summary = newSummary(randomUUID(), document, createdBy, this.#now());
-    const stored = storedDocument(document, summary);
-    if (Buffer.byteLength(JSON.stringify(stored), 'utf8') > this.#maxBytes) {
-      throw new ModelTooLargeError(this.#maxBytes);
-    }
-    if (!isStorable(stored)) throw new ModelNotStorableError();
-    const added = await this.#db.transaction(async (tx) => {
-      await tx.query('select pg_advisory_xact_lock($1::bigint)', [saveLock]);
-      await this.#checkRoom(tx);
-      const rows = toRows(stored);
-      await this.#insert(tx, summary, rows);
-      // Custom keys on its relationships and elements become defined properties, with the model.
-      return {
-        relationships: await defineKeysOf(tx, rows.relationships, createdBy),
-        elements: await defineElementKeysOf(tx, Object.values(stored.graph.nodes ?? {}), createdBy),
-      };
-    });
+    const { summary, added } = await this.#db.transaction((tx) =>
+      insertNewModel(tx, document, createdBy, {
+        now: this.#now,
+        maxModels: this.#maxModels,
+        maxModelBytes: this.#maxBytes,
+      }),
+    );
     this.#cache.set(summary.id, { version: 1, summary });
     if (added.relationships.length > 0) options.onNewProperties?.(added.relationships);
     if (added.elements.length > 0) options.onNewElementProperties?.(added.elements);
@@ -765,36 +817,6 @@ export class PostgresModelStore implements ModelStore {
       versionOf: (elementId) => versions.get(elementId),
       relationshipVersionOf: (relationshipId) => relationshipVersions.get(relationshipId),
     };
-  }
-
-  async #checkRoom(tx: Queryable): Promise<void> {
-    const [counted] = await tx.query<{ count: number }>(
-      'select count(*)::int as count from models',
-    );
-    if ((counted?.count ?? 0) >= this.#maxModels) throw new ModelStoreFullError(this.#maxModels);
-  }
-
-  async #insert(tx: Queryable, summary: ModelSummary, rows: ModelRows): Promise<void> {
-    await tx.query(insertModel, [
-      summary.id,
-      summary.name,
-      summary.createdAt,
-      summary.createdBy.id,
-      summary.createdBy.name,
-      summary.nodeCount,
-      summary.edgeCount,
-      summary.sourceId ?? null,
-      JSON.stringify(rows.graph),
-      JSON.stringify(rows.metadata),
-      rows.hasNodes,
-      rows.hasEdges,
-    ]);
-    if (rows.elements.length > 0) {
-      await tx.query(insertElements, [summary.id, JSON.stringify(rows.elements)]);
-    }
-    if (rows.relationships.length > 0) {
-      await tx.query(insertRelationships, [summary.id, JSON.stringify(rows.relationships)]);
-    }
   }
 
   /** Every model's cache entry, checking new or changed models a few at a time. */

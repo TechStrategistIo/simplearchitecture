@@ -41,6 +41,8 @@ const clean = [
   'frontend/dist/assets/index-abc123.js',
   'frontend/dist/third-party-licenses.txt',
   'config/oef-mapping.json',
+  // The made-up demo model, and no other sample.
+  'samples/sample-insurance.jgf.json',
   // Third-party packages keep their docs, tests and sources, as published.
   'node_modules/made-up-package/README.md',
   'node_modules/made-up-package/LICENSE',
@@ -59,7 +61,8 @@ const forbidden: [string, string][] = [
   ['.git/HEAD', 'git'],
   ['graph-export.json', 'model data'],
   ['data/3f9c.json', 'model data'],
-  ['samples/sample-insurance.jgf.json', 'sample model'],
+  ['samples/made-up-other.jgf.json', 'sample model'],
+  ['backend/samples/sample-insurance.jgf.json', 'sample model'],
   ['backend/src/server.ts', 'TypeScript source'],
   ['backend/test/helpers.js', 'source or tests'],
   ['frontend/dist/app.test.js', 'test'],
@@ -151,6 +154,12 @@ describe('the image build uses them', () => {
       'LABEL org.opencontainers.image.licenses="LicenseRef-SimpleArchitecture"',
     );
     expect(read('.dockerignore')).toMatch(/^!LICENSE$/m);
+  });
+
+  it('copies the demo model, and no other sample', () => {
+    const path = 'samples/sample-insurance.jgf.json';
+    expect(read('Dockerfile')).toContain(`COPY ${path} ${path}`);
+    expect(read('.dockerignore').match(/^!samples.*$/gm)).toEqual([`!${path}`]);
   });
 
   it('builds the backend without source maps', () => {

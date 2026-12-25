@@ -9,6 +9,7 @@
 !backend/
 !frontend/
 !config/oef-mapping.json
+!samples/sample-insurance.jgf.json
 !deploy/prune-app.sh
 !deploy/check-image-files.sh
 

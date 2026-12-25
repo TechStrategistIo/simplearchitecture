@@ -24,7 +24,7 @@ The repository's `deploy/compose/` folder holds `compose.yaml` and `example.env`
 
 4. Put an https proxy in front, such as Caddy or nginx, that serves `https://<APP_DOMAIN>`, forwards to `127.0.0.1:<APP_PORT>` and sets `X-Forwarded-For` and `X-Forwarded-Proto`. The port is open to this machine only: never expose it directly (see [Behind the https proxy](hosting.md#behind-the-https-proxy)).
 
-Then open `https://<APP_DOMAIN>` and sign in. To try it with made-up data, import [the sample model](import-and-export.md#try-it-with-the-sample-model).
+Then open `https://<APP_DOMAIN>` and sign in. A new database starts with [a made-up demo model](admin.md#the-demo-model) to explore.
 
 ## The settings file
 

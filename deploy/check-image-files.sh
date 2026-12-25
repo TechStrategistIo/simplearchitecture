@@ -1,8 +1,8 @@
 #!/bin/sh
 # Checks that an app folder holds only what runs: no source maps, type declarations, TypeScript
-# source, tests, docs, .env files, .git or model data; and that it holds the licence terms (LICENSE
-# and the third-party notices). Used by the image build on the assembled app and by CI on the built
-# image's /app. POSIX sh and awk, so it runs on macOS, on Linux and in the Alpine build stage alike.
+# source, tests, docs, .env files, .git or model data (but the made-up demo model a new database
+# starts with); and that it holds the licence terms (LICENSE and the third-party notices). Used by
+# the image build on the assembled app and by CI on the built image's /app. POSIX sh and awk, so it runs on macOS, on Linux and in the Alpine build stage alike.
 #
 #   deploy/check-image-files.sh <folder>          every file, link and folder under <folder>
 #   deploy/check-image-files.sh --list <file|->   a list of paths relative to the app folder,
@@ -65,6 +65,7 @@ printf '%s\n' "$list" | awk '
     if (base == ".DS_Store" || base == ".gitignore" || base == ".dockerignore") {
       flag(path, "local file"); next
     }
+    if (path == "samples" || path == "samples/sample-insurance.jgf.json") next
     for (i = 1; i <= n; i++) {
       p = part[i]
       if (p == "src" || p == "test" || p == "tests" || p == "__tests__" || p == "coverage") {

@@ -5,7 +5,8 @@
 # - it starts and serves the web app with a read-only root file system;
 # - it listens on port 8080 only;
 # - path tricks (/../, %2e%2e, ...) return the app shell or an error, never a file;
-# - /api/health names no version, and the logs hold no errors.
+# - /api/health names no version, and the logs hold no errors;
+# - the new database got the demo model.
 #
 #   deploy/test-container.sh <image>
 #
@@ -138,6 +139,11 @@ for trick in "${tricks[@]}"; do
   esac
 done
 pass "${#tricks[@]} path tricks return the app shell or 400/404, never a file"
+
+# --- The demo model is in the image, and a new database gets it ---
+docker logs "$app" 2>&1 | grep -F 'new database: demo model added' >/dev/null \
+  || fail "the new database got no demo model"
+pass "the new database got the demo model"
 
 # --- No errors in the logs (e.g. a missing file the build left out) ---
 if docker logs "$app" 2>&1 | grep -E '"level":(50|60)'; then fail "the app logged errors"; fi

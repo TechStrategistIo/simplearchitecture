@@ -38,6 +38,7 @@ Every page of the guide, grouped by who it is for. The [front page](../README.md
 
 - [The default metamodel](../metamodel/default-metamodel.md): the element and relationship types and their standard properties, and the JSON Graph Format template.
 - Release notes: what each version brings. Read them before you upgrade.
+  - [0.80.0](releases/v0.80.0.md): A new database starts with a made-up demo model, which an Admin can delete.
   - [0.79.1](releases/v0.79.1.md): Rate limits on the OAuth metadata documents and the consent page, and a faster check of labels with many spaces.
   - [0.79.0](releases/v0.79.0.md): Autonomous AI agents with a Microsoft Entra Agent ID (or another service principal) can use the MCP server, with roles checked live at Microsoft Graph and Block in Admin → Connected apps.
   - [0.78.0](releases/v0.78.0.md): Sign-in without an OpenID Connect provider (`OIDC_ENABLED=false`): the app keeps its own users, managed in Admin → Users, with a first `admin` from `LOCAL_ADMIN_PASSWORD`.
