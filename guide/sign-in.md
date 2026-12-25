@@ -49,24 +49,26 @@ Sign-out ends the person's session in the app, then sends the browser to the pro
 For a team that doesn't use an OpenID Connect provider: the app keeps its own users.
 
 1. **Leave the `OIDC_*` settings out.** To keep them but not use them, set `OIDC_ENABLED` to `false`: they are then not read.
-2. **Set `INITIAL_ADMIN_PASSWORD`** to a first password for the user `admin`: 12 to 200 characters. On its first start, when there are no users yet, the app creates `admin` with the role Admin and this password. Without it, the app doesn't start and its log says why.
-3. **Sign in as `admin`** with that password. The app then asks for your email address and a new password, which only you know.
+2. **Set `INITIAL_ADMIN_PASSWORD`** to a first password for the first Admin: 12 to 200 characters. On its first start, when there are no users yet, the app creates one Admin with this password. Without it, the app doesn't start and its log says why.
+3. **Open the app** and enter that password. Nobody has signed in yet, so the page asks for nothing else. The app then asks for your full name, your email address and a new password, which only you know. From then on, you sign in with your email address.
 4. **Remove `INITIAL_ADMIN_PASSWORD`** from the settings. Once there are users, it isn't read again; the log says so at each start until it is removed.
-5. **Add the team** under **Admin → Users** (see [The Admin space](admin.md#users)), each with a role. The app makes a random first password for each person and shows it to you once. Give it to them in person or by phone. They choose their own at their first sign-in.
+5. **Add the team** under **Admin → Users** (see [The Admin space](admin.md#users)), each with their full name, email address and role. The app makes a random first password for each person and shows it to you once. Give it to them in person or by phone. They choose their own at their first sign-in.
 
 `LOCAL_ADMIN_PASSWORD`, the name of this setting before 0.81.0, still works. `INITIAL_ADMIN_PASSWORD` is used when both are set.
+
+Before 0.81.0, people signed in with a user name. Those user names still work, next to the person's email address, until someone without an address gives one.
 
 How it is kept safe:
 
 - Passwords are at least 12 characters. A few words together make a good one; there are no other rules.
 - First passwords for new users, and after a reset, are random. The app shows each one once, to the Admin who asked for it.
 - Only a scrypt hash of each password is stored, never the password itself. Passwords never appear in the logs.
-- After 5 wrong passwords in a row, the account is locked for 15 minutes. A sign-in that fails says the same whether the user name is unknown, the password is wrong or the account is locked, so it gives nothing away. Each network address can try at most 10 times a minute.
+- After 5 wrong passwords in a row, the account is locked for 15 minutes. A sign-in that fails says the same whether the email address is unknown, the password is wrong or the account is locked, so it gives nothing away. Each network address can try at most 10 times a minute.
 - A new role, a disabled account, a removed user or a new first password signs that person out at once. Their AI agents stop within about 5 minutes.
 - There is always at least one enabled Admin: the last one can't lose the role, be disabled or be removed.
-- People sign in on the app's own page, over https. Use a strong, unique password for `admin`.
+- People sign in on the app's own page, over https. Use a strong, unique `INITIAL_ADMIN_PASSWORD`, and do the first sign-in soon after the first start.
 
-**If no Admin can sign in** (every Admin has forgotten their password), another Admin can't help. Ask whoever manages the database to remove every row from the `local_users` table, then start the app with `INITIAL_ADMIN_PASSWORD` set: it creates `admin` again, and you add the team again. Models, views and the audit trail are kept.
+**If no Admin can sign in** (every Admin has forgotten their password), another Admin can't help. Ask whoever manages the database to remove every row from the `local_users` table, then start the app with `INITIAL_ADMIN_PASSWORD` set: it creates the first Admin again, and you add the team again. Models, views and the audit trail are kept.
 
 **Switching later.** Going from local users to a provider, or back, is a change of settings only and keeps every model. People get new ids with the other sign-in, so the audit trail shows them as new users. The local users stay in the database, unused, until you switch back.
 

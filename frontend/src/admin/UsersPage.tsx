@@ -1,10 +1,4 @@
-import {
-  maxDisplayNameLength,
-  maxUserNameLength,
-  roles,
-  type LocalUser,
-  type Role,
-} from '@simplearchitecture/shared';
+import { maxDisplayNameLength, roles, type LocalUser, type Role } from '@simplearchitecture/shared';
 import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import {
   ApiRequestError,
@@ -21,7 +15,7 @@ import { Modal } from '../modelling/dialogs';
 import { AdminNav } from './AdminNav';
 
 /**
- * Admin → Users, with local users only: who can sign in, with which role. An Admin adds a user and
+ * Admin → Users, with local users only: who can sign in (by email address), with which role. An Admin adds a user and
  * gets a random first password to pass on, which the user changes at their first sign-in; changes
  * their name, email, role or whether they can sign in; gives a new first password; or removes them.
  * The server keeps at least one enabled Admin.
@@ -74,8 +68,9 @@ function UserDialog({
   onSaved: (user: LocalUser, password?: string) => void;
 }) {
   const editing = user !== undefined;
+  // From before email sign-in. Other changes, such as turning sign-in off, don't wait for one.
+  const withoutEmail = user?.email === null;
   const [name, setName] = useState(user?.name ?? '');
-  const [userName, setUserName] = useState(user?.userName ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
   const [role, setRole] = useState<Role>(user?.role ?? 'Viewer');
   const [enabled, setEnabled] = useState(!(user?.disabled ?? false));
@@ -86,8 +81,8 @@ function UserDialog({
   const save = (event: SyntheticEvent) => {
     event.preventDefault();
     if (saving) return;
-    if (name.trim() === '' || (!editing && userName.trim() === '')) {
-      setError('Enter a name and a user name.');
+    if (name.trim() === '' || (email.trim() === '' && !withoutEmail)) {
+      setError('Enter a full name and an email address.');
       return;
     }
     setSaving(true);
@@ -95,7 +90,7 @@ function UserDialog({
     const call = editing
       ? updateLocalUser(user.id, {
           name,
-          email: email.trim() === '' ? null : email,
+          ...(email.trim() === '' ? {} : { email }),
           role,
           disabled: !enabled,
         }).then((saved) => {
@@ -103,8 +98,7 @@ function UserDialog({
         })
       : createLocalUser({
           name,
-          userName,
-          email: email.trim() === '' ? null : email,
+          email,
           role,
         }).then((added) => {
           onSaved(added.user, added.password);
@@ -139,7 +133,7 @@ function UserDialog({
           )}
           <div className="field">
             <label htmlFor="user-name">
-              Name <span className="req">Required</span>
+              Full name <span className="req">Required</span>
             </label>
             <input
               ref={first}
@@ -155,41 +149,26 @@ function UserDialog({
             />
           </div>
           <div className="field">
-            <label htmlFor="user-user-name">
-              User name {!editing && <span className="req">Required</span>}
+            <label htmlFor="user-email">
+              Email address <span className="req">Required</span>
             </label>
-            <input
-              id="user-user-name"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              aria-required={!editing}
-              aria-describedby="user-user-name-hint"
-              maxLength={maxUserNameLength}
-              value={userName}
-              readOnly={saving || editing}
-              onChange={(event) => {
-                setUserName(event.target.value);
-              }}
-            />
-            <p className="hint" id="user-user-name-hint">
-              {editing
-                ? "What they sign in with. It can't change."
-                : 'What they sign in with, e.g. their email address. Letters, digits and . _ @ + -'}
-            </p>
-          </div>
-          <div className="field">
-            <label htmlFor="user-email">Email</label>
             <input
               id="user-email"
               type="email"
               autoComplete="off"
+              aria-required="true"
+              aria-describedby="user-email-hint"
               value={email}
               readOnly={saving}
               onChange={(event) => {
                 setEmail(event.target.value);
               }}
             />
+            <p className="hint" id="user-email-hint">
+              {withoutEmail
+                ? `None yet: they sign in as ${user.signInName}, which keeps working.`
+                : 'What they sign in with.'}
+            </p>
           </div>
           <div className="field">
             <label htmlFor="user-role">Role</label>
@@ -277,7 +256,7 @@ function FirstPasswordDialog({
         <div className="property-dialog-body">
           <h2 id="first-password-title">First password for {user.name}</h2>
           <p id="first-password-text">
-            Give it to them in person or by phone. They sign in as <b>{user.userName}</b> and then
+            Give it to them in person or by phone. They sign in as <b>{user.signInName}</b> and then
             choose their own. It isn&apos;t shown again.
           </p>
           <div className="address-row">
@@ -451,8 +430,8 @@ export function UsersPage() {
               <caption className="vh">Users</caption>
               <thead>
                 <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">User name</th>
+                  <th scope="col">Full name</th>
+                  <th scope="col">Email address</th>
                   <th scope="col">Role</th>
                   <th scope="col">Status</th>
                   <th scope="col">
@@ -467,10 +446,14 @@ export function UsersPage() {
                       <span className="cut" title={user.name}>
                         <bdi>{user.name}</bdi>
                       </span>
-                      {user.email !== null && <small className="muted">{user.email}</small>}
                     </td>
                     <td>
-                      <code className="muted">{user.userName}</code>
+                      {user.email ?? (
+                        <>
+                          <span className="muted">None, signs in as </span>
+                          {user.signInName}
+                        </>
+                      )}
                     </td>
                     <td>{user.role}</td>
                     <td>{statusOf(user)}</td>

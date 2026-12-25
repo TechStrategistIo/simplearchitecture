@@ -42,11 +42,11 @@ export function AdminHelp() {
             come from your organisation&apos;s sign-in provider.
           </p>
           <p>
-            Without one, <b>Users</b> lists who can sign in. Add a person with a role, and pass on
-            the random first password you get, which they change at their first sign-in. Change
-            their role, turn their sign-in off, give a new first password, or remove them. A change
-            to someone&apos;s role or sign-in signs them out at once. There is always at least one
-            enabled Admin.
+            Without one, <b>Users</b> lists who can sign in. Add a person with their full name,
+            email address and role, and pass on the random first password you get, which they change
+            at their first sign-in. Change their role, turn their sign-in off, give a new first
+            password, or remove them. A change to someone&apos;s role or sign-in signs them out at
+            once. There is always at least one enabled Admin.
           </p>
 
           <h3>Models</h3>

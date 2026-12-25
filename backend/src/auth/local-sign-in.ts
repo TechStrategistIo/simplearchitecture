@@ -12,22 +12,28 @@ import { safeReturnPath } from './return-to.js';
 import type { SessionStore } from './sessions.js';
 
 /**
- * Sign-in with a user name and password the app keeps: local users. The web app shows the
+ * Sign-in with an email address and password the app keeps: local users. The web app shows the
  * form and posts it here as JSON; the session is the same server-side session as with a provider.
  */
 
 /** Password tries per client address per minute, on top of the lock per account. */
 export const localSignInsPerMinute = 10;
-export const signInRefusedMessage = `The user name or password is not right. After ${String(maxFailedAttempts)} wrong passwords in a row, the account is locked for ${String(lockMinutes)} minutes.`;
+export const signInRefusedMessage = `The email address or password is not right. After ${String(maxFailedAttempts)} wrong passwords in a row, the account is locked for ${String(lockMinutes)} minutes.`;
 export const tooManySignInsMessage =
   'Too many sign-in attempts from your network. Wait a minute and try again.';
 
 // Generous bounds: the rules for a new password are checked in the service.
 const signInSchema = z.strictObject({
-  userName: z.string().max(1000),
-  password: z.string().max(1000),
-  newPassword: z.string().max(1000).optional(),
+  // Left out for the very first sign-in: the first Admin has no email address yet.
   email: z.string().max(1000).optional(),
+  password: z.string().max(1000),
+  setup: z
+    .strictObject({
+      newPassword: z.string().max(1000),
+      name: z.string().max(1000).optional(),
+      email: z.string().max(1000).optional(),
+    })
+    .optional(),
 });
 
 export interface LocalSignInDependencies {
@@ -59,7 +65,7 @@ export function localSignInRoutes(deps: LocalSignInDependencies): FastifyPluginA
     );
 
     // The form is the web app's own page: a link to /auth/login goes back to where it pointed,
-    // and the page asks for the user name and password there.
+    // and the page asks for the email address and password there.
     auth.get<{ Querystring: { returnTo?: unknown } }>(
       '/auth/login',
       { config: { access: 'public', rateLimit: deps.signInLimit } },
@@ -80,17 +86,21 @@ export function localSignInRoutes(deps: LocalSignInDependencies): FastifyPluginA
       async (request, reply) => {
         const body = signInSchema.safeParse(request.body);
         if (!body.success) {
-          return reply.code(400).send(errorBody(400, 'Send the user name and password.'));
+          return reply
+            .code(400)
+            .send(
+              errorBody(400, 'Reload the page and sign in with your email address and password.'),
+            );
         }
-        const { userName, password, newPassword, email } = body.data;
-        const outcome = await users.signIn(userName, password, { newPassword, email });
+        const { email, password, setup } = body.data;
+        const outcome = await users.signIn(email, password, setup);
         switch (outcome.kind) {
           case 'refused':
-            // Never the user name: someone may have typed their password into it.
+            // Never what was typed: someone may have typed their password into it.
             request.log.warn('local sign-in refused');
             return reply.code(401).send(errorBody(401, signInRefusedMessage));
           case 'change-required':
-            return { result: 'password-change-required', emailRequired: outcome.emailRequired };
+            return { result: 'password-change-required', profileRequired: outcome.profileRequired };
           case 'setup-refused':
             return reply.code(422).send(errorBody(422, outcome.message));
           case 'signed-in': {

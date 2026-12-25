@@ -2,27 +2,31 @@ import type { Role } from './auth.js';
 
 /**
  * How people sign in: `oidc` with the organisation's OpenID Connect provider, or `local` with a
- * user name and password kept by the app (the default without provider settings).
+ * email address and password kept by the app (the default without provider settings).
  */
 export type SignInMethod = 'oidc' | 'local';
 
 /** Response body of the public `GET /api/sign-in-method`. */
 export interface SignInMethodResponse {
   method: SignInMethod;
+  /**
+   * Local users only: nobody has signed in yet. The page asks for the initial admin password alone,
+   * as the first Admin has no email address until then.
+   */
+  firstSignIn: boolean;
 }
 
 /** The shortest and longest password the app accepts. */
 export const minPasswordLength = 12;
 export const maxPasswordLength = 200;
-/** The longest user name and display name. */
-export const maxUserNameLength = 100;
+/** The longest full name. */
 export const maxDisplayNameLength = 200;
 
 /**
  * What is wrong with a new password, or undefined when it is fine. Only length and not being the
- * user name: long passphrases beat composition rules.
+ * email address: long passphrases beat composition rules.
  */
-export function passwordProblem(password: string, userName?: string): string | undefined {
+export function passwordProblem(password: string, signInName?: string): string | undefined {
   // In characters, not UTF-16 units: an emoji counts once.
   const length = Array.from(password).length;
   if (length < minPasswordLength) {
@@ -31,8 +35,11 @@ export function passwordProblem(password: string, userName?: string): string | u
   if (length > maxPasswordLength) {
     return `The password can have at most ${String(maxPasswordLength)} characters.`;
   }
-  if (userName !== undefined && password.trim().toLowerCase() === userName.trim().toLowerCase()) {
-    return 'The password must not be the user name.';
+  if (
+    signInName !== undefined &&
+    password.trim().toLowerCase() === signInName.trim().toLowerCase()
+  ) {
+    return 'The password must not be the email address.';
   }
   return undefined;
 }
@@ -40,11 +47,12 @@ export function passwordProblem(password: string, userName?: string): string | u
 /** A local user as Admin → Users shows them. Never holds the password or its hash. */
 export interface LocalUser {
   id: string;
-  /** What the user types to sign in, in lower case. */
-  userName: string;
-  /** The name the app shows, and records as the author of changes. */
+  /** The full name: the app shows it, and records it as the author of changes. */
   name: string;
+  /** What the user signs in with. Null for a user from before that, until one is given. */
   email: string | null;
+  /** The email address, or without one the user name they had before. For display. */
+  signInName: string;
   role: Role;
   disabled: boolean;
   /** The next sign-in must choose a new password (a new user, or a reset). */
@@ -64,9 +72,9 @@ export interface LocalUserResult {
 
 /** `POST /api/users`: the app makes the first password (see NewLocalUserResult). */
 export interface NewLocalUserRequest {
-  userName: string;
+  /** The full name. */
   name: string;
-  email?: string | null;
+  email: string;
   role: Role;
 }
 
@@ -84,7 +92,7 @@ export interface NewLocalUserResult extends LocalUserResult, FirstPasswordResult
 /** `PATCH /api/users/:id`: only the fields sent change. */
 export interface UpdateLocalUserRequest {
   name?: string;
-  email?: string | null;
+  email?: string;
   role?: Role;
   disabled?: boolean;
 }
@@ -96,21 +104,26 @@ export interface ChangePasswordRequest {
 }
 
 /**
- * `POST /auth/local/login`. `newPassword` is sent only when the answer asked for one: the first
- * sign-in of a new user, or after a reset. `email` goes with it when the answer said
- * `emailRequired`.
+ * `POST /auth/local/login`. `email` is left out only for the very first sign-in (`firstSignIn`).
+ * `setup` is sent only when the answer asked for it: the first sign-in of a user, or after a reset.
  */
 export interface LocalSignInRequest {
-  userName: string;
+  email?: string;
   password: string;
-  newPassword?: string;
+  setup?: LocalSignInSetup;
+}
+
+export interface LocalSignInSetup {
+  newPassword: string;
+  /** The full name and email address, when the answer said `profileRequired`. */
+  name?: string;
   email?: string;
 }
 
 export type LocalSignInResult =
   | { result: 'signed-in' }
   /**
-   * The password was right, and a new one must be chosen before the user is signed in. An Admin
-   * without an email address must give one too (`emailRequired`).
+   * The password was right, and a new one must be chosen before the user is signed in. A user
+   * without an email address also gives their full name and email address (`profileRequired`).
    */
-  | { result: 'password-change-required'; emailRequired: boolean };
+  | { result: 'password-change-required'; profileRequired: boolean };

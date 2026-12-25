@@ -1,4 +1,8 @@
-import { passwordProblem, type SignInMethod } from '@simplearchitecture/shared';
+import {
+  maxDisplayNameLength,
+  passwordProblem,
+  type SignInMethodResponse,
+} from '@simplearchitecture/shared';
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import { ApiRequestError, getSignInMethod, signInLocally } from '../api';
@@ -11,41 +15,62 @@ function reloadSignedIn(): void {
 }
 
 /**
- * The form for local users: user name and password, then, on a first sign-in or after a reset, a
- * new password typed twice, and an email address for an Admin who has none yet.
+ * The form for local users: email address and password, then, on a first sign-in or after a reset,
+ * a new password typed twice. `firstSignIn`: nobody has signed in yet, so the first Admin gives the
+ * initial password alone, and then their full name and email address with the new one.
  */
-function LocalSignInForm({ onSignedIn }: { onSignedIn: () => void }) {
-  const [userName, setUserName] = useState('');
+function LocalSignInForm({
+  firstSignIn,
+  onSignedIn,
+}: {
+  firstSignIn: boolean;
+  onSignedIn: () => void;
+}) {
+  // What they sign in with: an email address, or a user name from before those.
+  const [signInName, setSignInName] = useState('');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [email, setEmail] = useState('');
-  const [emailRequired, setEmailRequired] = useState(false);
+  const [fullName, setFullName] = useState('');
+  const [profileRequired, setProfileRequired] = useState(false);
   const [step, setStep] = useState<'sign-in' | 'new-password'>('sign-in');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fullNameInput = useRef<HTMLInputElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
   const newPasswordInput = useRef<HTMLInputElement>(null);
 
   // The first field of the second step.
   useEffect(() => {
-    if (step === 'new-password') (emailInput.current ?? newPasswordInput.current)?.focus();
+    if (step === 'new-password') (fullNameInput.current ?? newPasswordInput.current)?.focus();
   }, [step]);
 
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (busy) return;
-    if (userName.trim() === '' || password === '') {
-      setError('Enter your user name and password.');
+    if (firstSignIn ? password === '' : signInName.trim() === '' || password === '') {
+      setError(
+        firstSignIn
+          ? 'Enter the initial admin password.'
+          : 'Enter your email address and password.',
+      );
       return;
     }
     if (step === 'new-password') {
       // Whether it is a valid address is the server's to say; the browser's own check comes first.
-      if (emailRequired && (email.trim() === '' || emailInput.current?.validity.valid === false)) {
+      if (profileRequired && fullName.trim() === '') {
+        setError('Enter your full name.');
+        return;
+      }
+      if (
+        profileRequired &&
+        (email.trim() === '' || emailInput.current?.validity.valid === false)
+      ) {
         setError('Enter a valid email address.');
         return;
       }
-      const problem = passwordProblem(newPassword, userName);
+      const problem = passwordProblem(newPassword, profileRequired ? email : signInName);
       if (problem !== undefined) {
         setError(problem);
         return;
@@ -58,17 +83,18 @@ function LocalSignInForm({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true);
     setError(null);
     signInLocally({
-      userName,
+      ...(firstSignIn ? {} : { email: signInName }),
       password,
-      ...(step === 'new-password' ? { newPassword } : {}),
-      ...(step === 'new-password' && emailRequired ? { email } : {}),
+      ...(step === 'new-password'
+        ? { setup: { newPassword, ...(profileRequired ? { name: fullName, email } : {}) } }
+        : {}),
     })
       .then((answer) => {
         if (answer.result === 'signed-in') {
           onSignedIn();
           return;
         }
-        setEmailRequired(answer.emailRequired);
+        setProfileRequired(answer.profileRequired);
         setStep('new-password');
         setBusy(false);
       })
@@ -96,28 +122,39 @@ function LocalSignInForm({ onSignedIn }: { onSignedIn: () => void }) {
       )}
       {step === 'sign-in' ? (
         <>
+          {firstSignIn ? (
+            <p>
+              Nobody has signed in yet. Enter the initial admin password from the app&apos;s
+              settings to set up the first Admin.
+            </p>
+          ) : (
+            <div className="field">
+              <label htmlFor="sign-in-name">Email address</label>
+              {/* Not type="email": a user from before email sign-in may still use a user name. */}
+              <input
+                id="sign-in-name"
+                name="username"
+                inputMode="email"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={signInName}
+                readOnly={busy}
+                onChange={(event) => {
+                  setSignInName(event.target.value);
+                }}
+              />
+            </div>
+          )}
           <div className="field">
-            <label htmlFor="sign-in-user">User name</label>
-            <input
-              id="sign-in-user"
-              name="username"
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={userName}
-              readOnly={busy}
-              onChange={(event) => {
-                setUserName(event.target.value);
-              }}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="sign-in-password">Password</label>
+            <label htmlFor="sign-in-password">
+              {firstSignIn ? 'Initial admin password' : 'Password'}
+            </label>
             <input
               id="sign-in-password"
               type="password"
               name="password"
-              autoComplete="current-password"
+              autoComplete={firstSignIn ? 'off' : 'current-password'}
               value={password}
               readOnly={busy}
               onChange={(event) => {
@@ -129,8 +166,17 @@ function LocalSignInForm({ onSignedIn }: { onSignedIn: () => void }) {
       ) : (
         <>
           <p id="new-password-text">
-            {emailRequired ? 'Enter your email address and choose' : 'Choose'} a new password for{' '}
-            <b>{userName.trim()}</b>: at least 12 characters. A few words together make a good one.
+            {profileRequired ? (
+              <>
+                From now on you sign in with your email address and a new password of at least 12
+                characters.
+              </>
+            ) : (
+              <>
+                Choose a new password for <b>{signInName.trim()}</b>: at least 12 characters.
+              </>
+            )}{' '}
+            A few words together make a good one.
           </p>
           {/* For password managers: the account the new password is for. */}
           <input
@@ -138,12 +184,30 @@ function LocalSignInForm({ onSignedIn }: { onSignedIn: () => void }) {
             className="vh"
             name="username"
             autoComplete="username"
-            value={userName}
+            value={profileRequired ? email : signInName}
             readOnly
             tabIndex={-1}
             aria-hidden="true"
           />
-          {emailRequired && (
+          {profileRequired && (
+            <div className="field">
+              <label htmlFor="sign-in-full-name">Full name</label>
+              <input
+                ref={fullNameInput}
+                id="sign-in-full-name"
+                name="name"
+                autoComplete="name"
+                aria-required="true"
+                maxLength={maxDisplayNameLength}
+                value={fullName}
+                readOnly={busy}
+                onChange={(event) => {
+                  setFullName(event.target.value);
+                }}
+              />
+            </div>
+          )}
+          {profileRequired && (
             <div className="field">
               <label htmlFor="sign-in-email">Email address</label>
               <input
@@ -201,7 +265,7 @@ function LocalSignInForm({ onSignedIn }: { onSignedIn: () => void }) {
 
 /**
  * Shown when nobody is signed in. With a provider, sign-in runs through the API (/auth/login),
- * not in the browser. With local users, the page asks for the user name and password itself.
+ * not in the browser. With local users, the page asks for the email address and password itself.
  */
 export function SignedOutPage({
   ended = false,
@@ -214,7 +278,7 @@ export function SignedOutPage({
   const [params] = useSearchParams();
   const { title } = useBranding();
   const { pathname, search } = useLocation();
-  const [method, setMethod] = useState<SignInMethod | null>(null);
+  const [method, setMethod] = useState<SignInMethodResponse | null>(null);
   const failed = params.get('signin') === 'failed';
   // The API's sign-in rate limit (per network address) sends the browser here.
   const busy = params.get('signin') === 'busy';
@@ -227,7 +291,7 @@ export function SignedOutPage({
     const controller = new AbortController();
     getSignInMethod(controller.signal).then(setMethod, () => {
       // Unknown: the Sign in link. With local users, /auth/login brings the browser back here.
-      if (!controller.signal.aborted) setMethod('oidc');
+      if (!controller.signal.aborted) setMethod({ method: 'oidc', firstSignIn: false });
     });
     return () => {
       controller.abort();
@@ -254,7 +318,7 @@ export function SignedOutPage({
             Your session ended. Sign in again to continue.
           </p>
         )}
-        {method === 'oidc' && (
+        {method?.method === 'oidc' && (
           <>
             <p>Sign in with your work account to continue.</p>
             {/* A full-page navigation (not a router link): the API redirects on to the provider. */}
@@ -263,7 +327,9 @@ export function SignedOutPage({
             </a>
           </>
         )}
-        {method === 'local' && <LocalSignInForm onSignedIn={onSignedIn} />}
+        {method?.method === 'local' && (
+          <LocalSignInForm firstSignIn={method.firstSignIn} onSignedIn={onSignedIn} />
+        )}
       </section>
     </main>
   );

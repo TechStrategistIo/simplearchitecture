@@ -35,13 +35,13 @@ The image needs `APP_DOMAIN`, `DATABASE_URL` and `SESSION_SECRET`, and the setti
 | `OIDC_CLIENT_ID`         |        | The client id of the app's registration at your provider                                                                                            |
 | `OIDC_CLIENT_SECRET`     | Yes    | Its client secret                                                                                                                                   |
 | `SESSION_SECRET`         | Yes    | At least 32 random characters (`openssl rand -base64 48`), with at least 10 different ones, and not the client secret. A new value signs nobody out |
-| `INITIAL_ADMIN_PASSWORD` | Yes    | With local users: the first password of `admin`, 12 characters or more. For the first start only                                                    |
+| `INITIAL_ADMIN_PASSWORD` | Yes    | With local users: the first Admin's first password, 12 characters or more. For the first start only                                                 |
 | `OIDC_ROLES_CLAIM`       |        | The ID token claim that holds the roles, such as `roles` or `groups`                                                                                |
 | `OIDC_ROLE_ADMIN`        |        | The value in that claim that gives Admin                                                                                                            |
 | `OIDC_ROLE_MODELLER`     |        | The value that gives Modeller                                                                                                                       |
 | `OIDC_ROLE_VIEWER`       |        | The value that gives Viewer                                                                                                                         |
 
-**Sign-in with local users** is the default, and needs only `INITIAL_ADMIN_PASSWORD` for the first start: 12 characters or more, the first password of the user `admin`. Remove it after the first sign-in. See [Sign-in without a provider](sign-in.md#sign-in-without-a-provider).
+**Sign-in with local users** is the default, and needs only `INITIAL_ADMIN_PASSWORD` for the first start: 12 characters or more, the first password of the first Admin. Remove it after the first sign-in. See [Sign-in without a provider](sign-in.md#sign-in-without-a-provider).
 
 **Sign-in with your provider** needs all seven `OIDC_*` settings. How to get the provider's values is in [Sign-in and roles](sign-in.md), and for Microsoft Entra ID in [Azure examples](azure.md#microsoft-entra-id).
 

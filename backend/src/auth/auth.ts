@@ -256,7 +256,10 @@ export async function registerAuth(
   app.get<{ Reply: SignInMethodResponse }>(
     '/api/sign-in-method',
     { config: { access: 'public' } },
-    () => ({ method: signInMethod }),
+    async () => ({
+      method: signInMethod,
+      firstSignIn: deps.signIn.method === 'local' && (await deps.signIn.users.awaitsFirstSignIn()),
+    }),
   );
 
   if (deps.signIn.method === 'local') {

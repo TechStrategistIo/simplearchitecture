@@ -348,7 +348,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const sessions = new PostgresSessionStore(db, { timeouts, now, log: app.log });
 
   // How people sign in: the OpenID Connect provider, or local users (the default without
-  // provider settings), whose first user, `admin`, is made here from INITIAL_ADMIN_PASSWORD.
+  // provider settings), whose first Admin is made here from INITIAL_ADMIN_PASSWORD.
   let signIn: SignIn;
   if (config.OIDC_ENABLED) {
     const issuer = options.oidcIssuer ?? config.OIDC_ISSUER;
@@ -378,7 +378,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     if (setup === 'created') {
       app.log.warn(
         { audit: 'default-admin-created' },
-        'local sign-in: created the user "admin" with INITIAL_ADMIN_PASSWORD; its first sign-in chooses a new password and gives an email address',
+        'local sign-in: created the first Admin with INITIAL_ADMIN_PASSWORD; their first sign-in gives a full name, an email address and a new password',
       );
     } else if (initialPassword !== undefined) {
       app.log.info(

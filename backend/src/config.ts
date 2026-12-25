@@ -98,18 +98,18 @@ function checkClientAuth(config: ClientAuthSettings, context: z.RefinementCtx): 
 }
 const alongsideOtherProblems = { when: () => true };
 
-// Optional. `false`: no OpenID Connect provider; people sign in with a user name and password the
-// app keeps (Admin → Users), and the OIDC_* settings are not read. `true`: the provider. Left out:
+// Optional. `false`: no OpenID Connect provider; people sign in with an email address and password
+// the app keeps (Admin → Users), and the OIDC_* settings are not read. `true`: the provider. Left out:
 // the provider when any of its settings is set, else local users (see oidcEnabled).
 const oidcEnabledSetting = z.stringbool({ error: 'must be true or false' });
-// With local users: the first password of the user `admin`, which the app creates when it has no
-// users. Read only then; that first sign-in must choose a new one and give an email address.
+// With local users: the first password of the first Admin, whom the app creates when it has no
+// users. Read only then; that first sign-in gives a full name, an email address and a new password.
 // LOCAL_ADMIN_PASSWORD is its older name, still read for hosts that set it.
 const initialAdminPasswordSetting = z
   .string()
   .refine(
-    (value) => passwordProblem(value, 'admin') === undefined,
-    `must be ${String(minPasswordLength)} to ${String(maxPasswordLength)} characters, and not "admin"`,
+    (value) => passwordProblem(value) === undefined,
+    `must be ${String(minPasswordLength)} to ${String(maxPasswordLength)} characters`,
   )
   .optional();
 

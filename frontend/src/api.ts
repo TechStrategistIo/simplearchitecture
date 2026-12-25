@@ -18,7 +18,6 @@ import type {
   LocalUserResult,
   NewLocalUserRequest,
   NewLocalUserResult,
-  SignInMethod,
   SignInMethodResponse,
   UpdateLocalUserRequest,
   AdminConnectedApp,
@@ -1172,17 +1171,17 @@ export async function setAutonomousAgentBlocked(
 }
 
 /** GET /api/sign-in-method (public): which sign-in the signed-out page shows. */
-export async function getSignInMethod(signal?: AbortSignal): Promise<SignInMethod> {
+export async function getSignInMethod(signal?: AbortSignal): Promise<SignInMethodResponse> {
   const body = await json(await request('/api/sign-in-method', signal ? { signal } : {}));
-  const method = (body as Partial<SignInMethodResponse> | null)?.method;
+  const { method, firstSignIn } = (body ?? {}) as Partial<SignInMethodResponse>;
   if (method !== 'oidc' && method !== 'local') {
     throw new ApiRequestError(200, 'The server sent an unexpected answer.');
   }
-  return method;
+  return { method, firstSignIn: firstSignIn === true };
 }
 
 /**
- * POST /auth/local/login: signs in with a user name and password. A 401 is a refused sign-in, not
+ * POST /auth/local/login: signs in with an email address and password. A 401 is a refused sign-in, not
  * an ended session. Throws ApiRequestError with the server's message.
  */
 export async function signInLocally(signIn: LocalSignInRequest): Promise<LocalSignInResult> {
@@ -1194,10 +1193,10 @@ export async function signInLocally(signIn: LocalSignInRequest): Promise<LocalSi
       ownSessionHandling: true,
     }),
   );
-  const answer = body as { result?: unknown; emailRequired?: unknown } | null;
+  const answer = body as { result?: unknown; profileRequired?: unknown } | null;
   if (answer?.result === 'signed-in') return { result: 'signed-in' };
   if (answer?.result === 'password-change-required') {
-    return { result: 'password-change-required', emailRequired: answer.emailRequired === true };
+    return { result: 'password-change-required', profileRequired: answer.profileRequired === true };
   }
   throw new ApiRequestError(200, 'The server sent an unexpected answer.');
 }
@@ -1215,9 +1214,9 @@ function isLocalUser(value: unknown): value is LocalUser {
   return (
     isObject(value) &&
     isString(value.id) &&
-    isString(value.userName) &&
     isString(value.name) &&
     isTextOrNull(value.email) &&
+    isString(value.signInName) &&
     isRole(value.role) &&
     typeof value.disabled === 'boolean' &&
     typeof value.mustChangePassword === 'boolean' &&
@@ -1240,7 +1239,7 @@ function firstPasswordIn(body: unknown): string {
   return password;
 }
 
-/** GET /api/users (Admin): the local users, by user name. */
+/** GET /api/users (Admin): the local users, by full name. */
 export async function listLocalUsers(signal?: AbortSignal): Promise<LocalUser[]> {
   const body = await json(await request('/api/users', signal ? { signal } : {}));
   const users = (body as Partial<LocalUserList> | null)?.users;

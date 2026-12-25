@@ -49,7 +49,7 @@ cp example.env .env    # fill in every value; keep .env private
 docker compose up -d
 ```
 
-Point your https proxy at the app's port, then sign in as `admin` with the `INITIAL_ADMIN_PASSWORD` you chose. To sign in with your own OpenID Connect provider instead, see [With your own provider](guide/docker-compose.md#with-your-own-provider). Full steps: [Run with Docker Compose](guide/docker-compose.md). Other container hosts: [Hosting the image](guide/hosting.md).
+Point your https proxy at the app's port, then open the app and enter the `INITIAL_ADMIN_PASSWORD` you chose. To sign in with your own OpenID Connect provider instead, see [With your own provider](guide/docker-compose.md#with-your-own-provider). Full steps: [Run with Docker Compose](guide/docker-compose.md). Other container hosts: [Hosting the image](guide/hosting.md).
 
 A new database starts with a made-up demo model, an insurer, so there is something to explore at the first sign-in. An Admin can delete it on **Admin → Models**.
 
