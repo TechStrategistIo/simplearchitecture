@@ -17,6 +17,7 @@ import {
   type ModelRejected,
   type ModelSummary,
   type NewModelResult,
+  spaces,
   type OefMappingReport,
   type SaveModelResult,
 } from '@simplearchitecture/shared';
@@ -53,7 +54,8 @@ import {
 } from './body.js';
 import { convertOefBody } from './exchange.js';
 
-const viewing = { access: { space: 'viewing' } } as const;
+// Every space lists and reads models: Viewing and Modelling show them, Admin exports them.
+const anySpace = { access: { space: spaces } } as const;
 // Saving, importing and deleting stored models is model management: Admin only.
 const admin = { access: { space: 'admin' } } as const;
 
@@ -211,7 +213,7 @@ export interface ModelRouteOptions {
 }
 
 /**
- * Stored models. Viewing lists and reads them; only Admin creates, saves, imports and deletes
+ * Stored models. Every space lists and reads them; only Admin creates, saves, imports and deletes
  * them. The `:id` is checked to be a UUID before the store sees it.
  *
  * Model errors (the JGF is well-formed but breaks the metamodel) get 422 with the validation
@@ -229,7 +231,7 @@ export function modelRoutes({
   return async (app) => {
     registerModelBodyParsers(app);
 
-    app.get<{ Reply: ModelListResponse }>('/api/models', { config: viewing }, async () => ({
+    app.get<{ Reply: ModelListResponse }>('/api/models', { config: anySpace }, async () => ({
       models: await store.list(),
     }));
 
@@ -242,7 +244,7 @@ export function modelRoutes({
 
     app.get<{ Params: IdParams; Reply: JgfDocument | ApiError }>(
       '/api/models/:id',
-      { config: viewing },
+      { config: anySpace },
       async (request, reply) => {
         const { id } = request.params;
         if (!isModelId(id)) return reply.code(400).send(errorBody(400, invalidModelIdMessage));

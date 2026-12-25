@@ -11,6 +11,7 @@ import {
   currentLocation,
   expandRelationships,
   modeller,
+  modellerAndViewer,
   renderAt,
   requests,
   stubApi,
@@ -667,7 +668,7 @@ describe('changing a relationship’s ends', () => {
 
   it('has no Change in Viewing', async () => {
     const { handler } = api();
-    stubApi(modeller, handler);
+    stubApi(modellerAndViewer, handler);
     renderAt(`/viewing/models/${bakeryId}/elements/shop`);
     const panel = await screen.findByRole('complementary', { name: 'Details' });
     await within(panel).findByRole('heading', { name: 'Web Shop' });
@@ -944,7 +945,7 @@ describe('the label line is gone', () => {
 
   it('shows no “from the import” line in the details panel in Viewing', async () => {
     const { handler } = api();
-    stubApi(modeller, handler);
+    stubApi(modellerAndViewer, handler);
     renderAt(`/viewing/models/${bakeryId}/elements/shop`);
     const panel = await screen.findByRole('complementary', { name: 'Details' });
     await within(panel).findByRole('heading', { name: 'Web Shop' });
@@ -1033,7 +1034,7 @@ describe('New element on the canvas', () => {
 
   it('has no canvas editing in Viewing', async () => {
     const { handler } = api();
-    const fetchMock = stubApi(modeller, handler);
+    const fetchMock = stubApi(modellerAndViewer, handler);
     renderAt(`/viewing/models/${bakeryId}/elements/shop`);
     await within(await screen.findByRole('complementary', { name: 'Details' })).findByRole(
       'heading',

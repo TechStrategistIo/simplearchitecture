@@ -1,4 +1,9 @@
-import { catalogTabs, maxGroupByKeyLength, type CatalogTab } from '@simplearchitecture/shared';
+import {
+  catalogTabs,
+  maxGroupByKeyLength,
+  type CatalogTab,
+  type Space,
+} from '@simplearchitecture/shared';
 
 /**
  * URLs of the explorer, in Viewing (read-only) and Modelling (editing). Both spaces use the same
@@ -7,6 +12,12 @@ import { catalogTabs, maxGroupByKeyLength, type CatalogTab } from '@simplearchit
  */
 
 export type ExplorerSpace = 'viewing' | 'modelling';
+
+/** Where a link on an Admin page opens a model: Viewing, else Modelling, else nowhere (null). */
+export function openSpace(allowed: readonly Space[]): ExplorerSpace | null {
+  if (allowed.includes('viewing')) return 'viewing';
+  return allowed.includes('modelling') ? 'modelling' : null;
+}
 
 export const viewingHome = '/viewing';
 export const modellingHome = '/modelling';

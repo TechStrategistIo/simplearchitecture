@@ -46,7 +46,7 @@ import {
  * allows the agent, and the agent gets short-lived tokens tied to that user. When the user allows
  * it, the browser goes through the sign-in provider once more for a refresh token; with it, the
  * user's roles are read from the provider again every few minutes while the agent is used, and the
- * connection ends when they no longer open Viewing, or when it is unused for 30 days.
+ * connection ends when they no longer open any space, or when it is unused for 30 days.
  * Everything is derived from the app's address: no settings of its own.
  *
  * The rules live here, so the routes stay thin. Input is `unknown` (or loosely typed query and
@@ -129,7 +129,7 @@ export type DecisionResult =
   | { kind: 'confirming'; location: string }
   /** The user said no: back to the client with `access_denied`. */
   | { kind: 'denied'; location: string }
-  /** Allow from a user whose roles don't open Viewing: refused, and the request is kept. */
+  /** Allow from a user whose roles open no space: refused, and the request is kept. */
   | { kind: 'not-allowed' };
 
 /** What an access token sent to `/mcp` is: see OAuthService.checkAccessToken. */
@@ -504,8 +504,8 @@ export class OAuthService {
    * trip through the sign-in provider that gets a refresh token for the connection, and gives the provider's address; the
    * request is used up only when that is ready, so a provider that can't be reached can be tried
    * again (`confirm` throws). Its `commit` (the login-state cookie) runs only once this decision
-   * has used up the request: a decision that loses a race gets nothing. The round trip ends in finishConsent. A user whose roles don't
-   * open Viewing can't allow: that is refused and the request stays, so they can still deny it.
+   * has used up the request: a decision that loses a race gets nothing. The round trip ends in finishConsent. A user whose roles
+   * open no space can't allow: that is refused and the request stays, so they can still deny it.
    * Undefined when the id is unknown, used, expired or held by another user.
    */
   async decide(
@@ -519,7 +519,7 @@ export class OAuthService {
     if (allow) {
       const held = await this.#held(id, user.id, false);
       if (held === undefined) return undefined;
-      if (!spacesForRoles(user.roles).includes('viewing')) {
+      if (spacesForRoles(user.roles).length === 0) {
         this.#log.info(
           { userId: user.id, clientId: held.clientId },
           'mcp consent refused: no role',
@@ -544,7 +544,7 @@ export class OAuthService {
    * The end of an allowed request's round trip through the sign-in provider (`signedIn` is
    * undefined when the provider didn't sign the user in): where the browser goes, back to the
    * agent with a code, or with an error when the provider signed in someone else, the user's
-   * roles there no longer open Viewing, or the provider gave no refresh token.
+   * roles there no longer open any space, or the provider gave no refresh token.
    */
   async finishConsent(
     pending: PendingConsent,
@@ -568,7 +568,7 @@ export class OAuthService {
       );
       return refuse('access_denied', 'Another user signed in at the provider.');
     }
-    if (!spacesForRoles(user.roles).includes('viewing')) {
+    if (spacesForRoles(user.roles).length === 0) {
       this.#log.info({ userId, clientId: request.clientId }, 'mcp consent refused: no role');
       return refuse('access_denied', 'The user has no role that allows this.');
     }
@@ -799,7 +799,7 @@ export class OAuthService {
    * Another instance of the app may be checking the same connection: the database lets one check
    * at a time use the token (the provider may rotate it), and the others use the roles last read.
    * The roles may change (saved, and used from now on). The connection ends when they no longer
-   * open Viewing, when the provider refuses the token (revoked, or the user is gone) or when it
+   * open any space, when the provider refuses the token (revoked, or the user is gone) or when it
    * names another user. When the provider can't be reached, the roles last read stand for up to
    * maxRoleStalenessMs after that read; then the calls are refused until it answers.
    */
@@ -872,7 +872,7 @@ export class OAuthService {
         'warn',
       );
     }
-    if (!spacesForRoles(user.roles).includes('viewing')) {
+    if (spacesForRoles(user.roles).length === 0) {
       return end('mcp-ended-roles', 'mcp connection ended: the user no longer has a role');
     }
     const roles = [...user.roles];

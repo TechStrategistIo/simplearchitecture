@@ -5,6 +5,7 @@ import type { ModelStore, ViewRecord } from '../src/storage/model-store.js';
 import { PostgresModelStore } from '../src/storage/postgres-model-store.js';
 import { ViewService } from '../src/views/view-service.js';
 import { createTestDb, resetTestDb, type TestDb } from './pglite.js';
+import { mcpViewer } from './mcp-helpers.js';
 
 // The view tools' service on its own: a view read while the model changed under it.
 
@@ -77,7 +78,7 @@ describe('get_view against the model as it is now', () => {
       routes: [],
       groupBy: 'mood',
     });
-    expect(await service.view(modelId, summary.id)).toEqual({
+    expect(await service.view(mcpViewer, modelId, summary.id)).toEqual({
       id: summary.id,
       name: 'Made-up morning',
       groupBy: { key: 'mood', label: 'mood' },
@@ -117,20 +118,20 @@ describe('get_view against the model as it is now', () => {
       routes: [],
       groupBy: null,
     });
-    const view = await service.view(modelId, summary.id);
+    const view = await service.view(mcpViewer, modelId, summary.id);
     expect(view).not.toHaveProperty('missing');
     expect(view).not.toHaveProperty('groupBy');
     expect(view).not.toHaveProperty('folder');
   });
 
   it('refuses a view or a model the store no longer has with a tool error', async () => {
-    await expect(serviceWith('no-view').view(modelId, summary.id)).rejects.toThrow(
+    await expect(serviceWith('no-view').view(mcpViewer, modelId, summary.id)).rejects.toThrow(
       new ToolError('View not found in this model. Use list_views for the ids.'),
     );
-    await expect(serviceWith('no-model').view(modelId, summary.id)).rejects.toThrow(
+    await expect(serviceWith('no-model').view(mcpViewer, modelId, summary.id)).rejects.toThrow(
       new ToolError('Model not found. Use list_models for the ids.'),
     );
-    await expect(serviceWith('no-model').listViews(modelId)).rejects.toThrow(
+    await expect(serviceWith('no-model').listViews(mcpViewer, modelId)).rejects.toThrow(
       new ToolError('Model not found. Use list_models for the ids.'),
     );
   });

@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/App';
 import { bakeryId, bakeryModel, bakerySummary } from './fixtures';
-import { admin, renderAt, stubApi, viewer } from './helpers';
+import { everyRole, renderAt, stubApi, viewer } from './helpers';
 
 /**
  * Regressions: the model list under StrictMode and moving a card. Made-up data only.
@@ -26,7 +26,7 @@ describe('regressions', () => {
   // under `npm run dev` shows skeleton rows forever ("the models aren't loading").
   it.each([
     ['/viewing', viewer],
-    ['/admin/models', admin],
+    ['/admin/models', everyRole],
   ])('%s loads the model list under StrictMode (as in npm run dev)', async (path, me) => {
     stubApi(me, modelsApi());
     render(

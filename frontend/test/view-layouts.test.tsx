@@ -13,6 +13,7 @@ import {
   apiError,
   expandRelationships,
   modeller,
+  modellerAndViewer,
   renderAt,
   stubApi,
   viewer,
@@ -1195,7 +1196,7 @@ describe('moving a line', () => {
 
   it('has nothing to drag in Viewing for a Modeller either', async () => {
     const fake = server(routed());
-    stubApi(modeller, fake.handler);
+    stubApi(modellerAndViewer, fake.handler);
     renderAt(`/viewing/models/${modelId}/views/v-water`);
     await waitFor(() => {
       expect(cardIds()).toEqual(['gardener', 'planner', 'pump', 'sensors']);

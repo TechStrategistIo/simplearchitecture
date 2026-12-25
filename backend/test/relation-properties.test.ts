@@ -13,6 +13,7 @@ import { validateJgf } from '../src/jgf/validate.js';
 import { McpReadService } from '../src/mcp/read-service.js';
 import { PostgresModelStore } from '../src/storage/postgres-model-store.js';
 import { createTestDb, resetTestDb, type TestDb } from './pglite.js';
+import { mcpViewer } from './mcp-helpers.js';
 
 // Identity and Identity Context (text), and the two lists of data (lists of texts):
 // standard properties of a Relation. Made-up data only.
@@ -445,7 +446,7 @@ describe('the MCP read tools', () => {
       ]),
     );
     const read = new McpReadService(store);
-    const element = await read.element(modelId, 'planner');
+    const element = await read.element(mcpViewer, modelId, 'planner');
     const [first, second] = element.relationships;
     expect(first).toMatchObject(texts);
     expect(first).not.toHaveProperty('data');

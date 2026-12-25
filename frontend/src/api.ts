@@ -301,7 +301,7 @@ const aboutVersionPattern = /^[0-9A-Za-z.+-]{1,64}$/;
 const aboutCommitPattern = /^(?:[0-9a-f]{7}|unknown|development)$/;
 
 /**
- * GET /api/about (Viewer or higher): the code version the server runs. A 401 ends the session as
+ * GET /api/about (any role): the code version the server runs. A 401 ends the session as
  * any other call does.
  */
 export async function getAbout(signal?: AbortSignal): Promise<AboutResponse> {
@@ -752,7 +752,7 @@ async function viewResult(response: Response): Promise<StoredView> {
   return withFolder(view);
 }
 
-/** GET /api/models/:id/views (Viewer): the model's views, by name. */
+/** GET /api/models/:id/views (Viewer or Modeller): the model's views, by name. */
 export async function listViews(modelId: string, signal?: AbortSignal): Promise<ViewSummary[]> {
   const body = await json(await request(viewUrl(modelId), signal ? { signal } : {}));
   const views = isObject(body) ? body.views : undefined;
@@ -762,7 +762,7 @@ export async function listViews(modelId: string, signal?: AbortSignal): Promise<
   return views.map(withFolder);
 }
 
-/** GET /api/models/:id/elements/:elementId/views (Viewer): the views holding the element. */
+/** GET /api/models/:id/elements/:elementId/views (Viewer or Modeller): the views holding the element. */
 export async function listElementViews(
   modelId: string,
   elementId: string,
@@ -777,7 +777,7 @@ export async function listElementViews(
   return views.map(withFolder);
 }
 
-/** GET /api/models/:id/views/:viewId (Viewer): a view with its element and relationship ids. */
+/** GET /api/models/:id/views/:viewId (Viewer or Modeller): a view with its element and relationship ids. */
 export async function getView(
   modelId: string,
   viewId: string,

@@ -230,7 +230,7 @@ describe('element routes: editing', () => {
   });
 
   it('answers 422 with field messages, 404, 400 and 415, and stores nothing', async () => {
-    const { target, cookie } = await signedInAs(['Admin']);
+    const { target, cookie } = await signedInAs(['Modeller']);
     const invalid = await call(target, 'POST', `/api/models/${modelId}/elements`, {
       cookie,
       body: { type: 'Application', name: '', metadata: { sourcing: 'Lease' } },
@@ -387,7 +387,7 @@ describe('element routes: hostile input', () => {
   });
 
   it('a stale PATCH and a stale DELETE store nothing and write no audit row', async () => {
-    const { target, cookie } = await signedInAs(['Admin']);
+    const { target, cookie } = await signedInAs(['Modeller']);
     const url = `/api/models/${modelId}/elements/shed`;
     expect(
       (await call(target, 'PATCH', url, { cookie, body: { version: 1, name: 'Fresh' } }))

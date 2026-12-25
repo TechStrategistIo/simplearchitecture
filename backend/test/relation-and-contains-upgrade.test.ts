@@ -218,7 +218,7 @@ describe('through the routes', () => {
   });
 
   it('an older file imports converted, with a note, on both import routes', async () => {
-    const { target, cookie } = await signedIn(['Admin']);
+    const { target, cookie } = await signedIn(['Admin', 'Modeller']);
     const older = model([
       {
         id: 'f',

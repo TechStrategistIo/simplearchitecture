@@ -28,7 +28,7 @@ import {
 import { ToolError } from './read-service.js';
 
 /**
- * What an AI agent may change through MCP for a Modeller or Admin: one element or relationship
+ * What an AI agent may change through MCP for a Modeller: one element or relationship
  * per call, through the same ElementService and RelationshipService (and so the same input
  * checks, metamodel rules and validation) as the app. The tools in mcp-server.ts are thin
  * wrappers over these methods.
@@ -45,10 +45,9 @@ import { ToolError } from './read-service.js';
 /** Write tool calls per user per minute, previews included: a preview takes the same work. */
 export const mcpWritesPerMinute = 60;
 export const tooManyWritesMessage = `Too many changes: at most ${mcpWritesPerMinute} write tool calls (previews included) a minute. Wait a minute and try again.`;
-export const readOnlyMessage =
-  'Changing the model needs the Modeller role or higher. This connection can only read.';
+export const readOnlyMessage = 'Changing the model needs the Modeller role.';
 
-/** Whether the user's roles allow changes (they open Modelling: Modeller and Admin). */
+/** Whether the user's roles allow changes (they open Modelling). */
 export function canWrite(auth: McpAuth): boolean {
   return spacesForRoles(auth.roles).includes('modelling');
 }

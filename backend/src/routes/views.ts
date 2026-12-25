@@ -16,8 +16,8 @@ import { actor, auditLog, badModelId, modelling, refused } from './editing.js';
 
 const jsonOnly = requireMediaType(['application/json'], 'Send the view as application/json');
 
-// Opening views is viewing: Viewer and higher. Changing them is modelling (Modeller and Admin).
-const viewing = { access: { space: 'viewing' } } as const;
+// Viewing and Modelling both show views; only Modelling changes them.
+const reading = { access: { space: ['viewing', 'modelling'] } } as const;
 
 interface ViewParams {
   id: string;
@@ -39,7 +39,7 @@ export function viewRoutes(service: ViewService): FastifyPluginAsync {
   return async (app) => {
     app.get<{ Params: { id: string }; Reply: ViewListResponse | ApiError }>(
       '/api/models/:id/views',
-      { config: viewing },
+      { config: reading },
       async (request, reply) => {
         const { id } = request.params;
         const invalid = badModelId(reply, id);
@@ -55,7 +55,7 @@ export function viewRoutes(service: ViewService): FastifyPluginAsync {
     // Where an element is used: read by everyone who can open the model, as the views are.
     app.get<{ Params: { id: string; elementId: string }; Reply: ViewListResponse | ApiError }>(
       '/api/models/:id/elements/:elementId/views',
-      { config: viewing },
+      { config: reading },
       async (request, reply) => {
         const { id, elementId } = request.params;
         const invalid = badModelId(reply, id);
@@ -70,7 +70,7 @@ export function viewRoutes(service: ViewService): FastifyPluginAsync {
 
     app.get<{ Params: ViewParams; Reply: ViewResult | ApiError }>(
       '/api/models/:id/views/:viewId',
-      { config: viewing },
+      { config: reading },
       async (request, reply) => {
         const { id, viewId } = request.params;
         const invalid = badModelId(reply, id);

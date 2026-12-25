@@ -750,6 +750,8 @@ describe('the import report', () => {
           }}
           onDismiss={() => undefined}
           onChooseFile={() => undefined}
+          openSpace="viewing"
+          canModel
         />
       </MemoryRouter>,
     );

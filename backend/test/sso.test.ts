@@ -511,6 +511,10 @@ describe('SSO_RECOVERY', () => {
       },
     });
     const recovered = sessionOf(signedIn);
+    expect((await api(app, recovered, 'GET', '/api/me')).json()).toMatchObject({
+      roles: ['Admin', 'Viewer'],
+      spaces: ['viewing', 'admin'],
+    });
     expect(await settingsOf(app, recovered)).toMatchObject({ enabled: false, recovery: true });
     expect((await api(app, recovered, 'POST', '/api/sso/test', provider())).statusCode).toBe(409);
 

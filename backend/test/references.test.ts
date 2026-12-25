@@ -42,6 +42,7 @@ import {
   withClaims,
 } from './helpers.js';
 import { createTestDb, resetTestDb, testConnection, type TestDb } from './pglite.js';
+import { mcpViewer } from './mcp-helpers.js';
 
 // References from an element to other elements of the same model: a custom value of the type
 // Reference. Made-up data: a small library with a desk, a catalogue, a scanner and a reader.
@@ -595,7 +596,7 @@ describe('MCP read tools: references', () => {
       modeller,
     );
     const read = new McpReadService(store);
-    const desk = await read.element(modelId, 'desk');
+    const desk = await read.element(mcpViewer, modelId, 'desk');
     expect(desk.properties).toMatchObject({ uses: ref('catalogue', 'scanner') });
     expect(desk.references).toEqual({
       seeAlso: [{ id: 'scanner', name: 'Barcode scanner' }],
@@ -613,15 +614,16 @@ describe('MCP read tools: references', () => {
         field: 'uses',
       },
     ]);
-    const scanner = await read.element(modelId, 'scanner');
+    const scanner = await read.element(mcpViewer, modelId, 'scanner');
     expect(scanner).not.toHaveProperty('references');
     expect(scanner.referencedBy?.map((entry) => entry.field)).toEqual(['seeAlso', 'uses']);
-    const found = await read.searchElements(modelId, { query: 'desk' });
+    const found = await read.searchElements(mcpViewer, modelId, { query: 'desk' });
     expect(found.elements[0]?.references?.uses?.map((entry) => entry.name)).toEqual([
       'Catalogue',
       'Barcode scanner',
     ]);
-    const catalogue = (await read.searchElements(modelId, { query: 'catalogue' })).elements[0];
+    const catalogue = (await read.searchElements(mcpViewer, modelId, { query: 'catalogue' }))
+      .elements[0];
     expect(catalogue).not.toHaveProperty('references');
   });
 });

@@ -342,7 +342,8 @@ th[aria-sort] .sort {
   background: var(--surface-2);
 }
 
-.models-table td a {
+.models-table td a,
+.models-table .name-text {
   font-weight: 600;
   text-decoration: none;
   overflow-wrap: anywhere;

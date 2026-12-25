@@ -29,7 +29,7 @@ import { agentCheckIntervalMs, oauthSweepIntervalMs, unusedAgentLifetimeMs } fro
  *   calls and again when the last check is more than agentCheckIntervalMs old: removing its role,
  *   or disabling or deleting it in Entra, stops its calls within a minute. When Graph can't be
  *   asked and a check is due, the call fails closed (503).
- * - An agent gets Viewer or Modeller at most: Admin counts as Modeller.
+ * - Only the Viewer and Modeller roles count: Admin gives an agent nothing.
  * - An Admin can block an agent in the app: its next call is refused (403), whatever Entra says.
  */
 
@@ -103,11 +103,9 @@ export function appOnlyClaims(
   return { objectId: claims.oid.toLowerCase(), appId: claims.azp.toLowerCase() };
 }
 
-/** The roles an agent's app role values give: Viewer and Modeller only (Admin counts as Modeller). */
+/** The roles an agent's app role values give: Viewer and Modeller only. */
 export function agentRoles(values: readonly string[], roleValues: Record<Role, string>): Role[] {
-  const given = new Set(knownRoles.filter((role) => values.includes(roleValues[role])));
-  if (given.delete('Admin')) given.add('Modeller');
-  return knownRoles.filter((role) => given.has(role));
+  return knownRoles.filter((role) => role !== 'Admin' && values.includes(roleValues[role]));
 }
 
 /** A failure to read the keys, not a token that fails its checks. */

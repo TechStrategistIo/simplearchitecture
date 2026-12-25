@@ -1,10 +1,11 @@
-import type { JgfDocument, ModelSummary, StoredView } from '@simplearchitecture/shared';
+import type { JgfDocument, MeResponse, ModelSummary, StoredView } from '@simplearchitecture/shared';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   apiError,
   currentLocation,
   modeller,
+  modellerAndViewer,
   renderAt,
   stubApi,
   viewer,
@@ -289,9 +290,12 @@ const contentsSaves = (calls: Call[]) =>
 const layoutSaves = (calls: Call[]) =>
   changes(calls).filter((call) => call.url.endsWith('/layout'));
 
-function open(path: string, space: Space, views: StoredView[] = []) {
+function open(path: string, who: Space | MeResponse, views: StoredView[] = []) {
   const fake = server(views);
-  const fetchMock = stubApi(space === 'viewing' ? viewer : modeller, fake.handler);
+  const fetchMock = stubApi(
+    typeof who === 'object' ? who : who === 'viewing' ? viewer : modeller,
+    fake.handler,
+  );
   renderAt(path);
   return { ...fake, fetchMock };
 }
@@ -1090,7 +1094,7 @@ describe('a view for a Viewer', () => {
   });
 
   it('offers the same view in Modelling to someone who can change it', async () => {
-    open(`${viewAt('viewing', 'v-lending')}?show=data`, 'modelling', [lending()]);
+    open(`${viewAt('viewing', 'v-lending')}?show=data`, modellerAndViewer, [lending()]);
     await shown(['loans', 'server']);
     expect(screen.getByRole('link', { name: 'Open in Modelling' }).getAttribute('href')).toBe(
       `${viewAt('modelling', 'v-lending')}?show=data`,

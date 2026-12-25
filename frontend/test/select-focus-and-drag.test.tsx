@@ -6,6 +6,7 @@ import {
   currentLocation,
   expandRelationships,
   modeller,
+  modellerAndViewer,
   renderAt,
   requests,
   stubApi,
@@ -286,7 +287,7 @@ describe('relationship information in Viewing', () => {
   });
 
   it('gives a Modeller "Open in Modelling", which opens the same relationship editable', async () => {
-    await openE1(modeller);
+    await openE1(modellerAndViewer);
     const link = within(details()).getByRole('link', { name: 'Open in Modelling' });
     await act(async () => {
       fireEvent.click(link);

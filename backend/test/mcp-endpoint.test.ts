@@ -191,7 +191,7 @@ describe('POST /mcp: who may call it', () => {
     expect(own.statusCode).toBe(200);
   });
 
-  it('answers 403 for a connection whose roles no longer open Viewing', async () => {
+  it('answers 403 for a connection whose user no longer has a role', async () => {
     const { target, tokens } = await connected();
     await db.query("update mcp_connections set user_roles = '[]'::jsonb");
     const res = await mcp(target, tokens.access_token, 'tools/list');
@@ -722,7 +722,7 @@ describe('the view tools', () => {
     }
   });
 
-  it('refuses a connection whose roles no longer open Viewing', async () => {
+  it('refuses a connection whose user no longer has a role', async () => {
     const { target, tokens } = await connected();
     await db.query("update mcp_connections set user_roles = '[]'::jsonb");
     for (const name of ['list_views', 'get_view']) {

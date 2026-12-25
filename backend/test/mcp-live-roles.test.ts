@@ -280,6 +280,22 @@ describe('the consent asks the provider for a refresh token', () => {
 });
 
 describe('the roles are read again from the provider', () => {
+  it('keeps the connection when another role takes the place of the first, with its tools only', async () => {
+    const { target, cookie } = await signedIn(['Viewer']);
+    const { tokens } = await connect(target, cookie);
+    const toolNames = async () =>
+      (await mcp(target, tokens.access_token, 'tools/list'))
+        .json<{ result: { tools: { name: string }[] } }>()
+        .result.tools.map((tool) => tool.name);
+    expect(await toolNames()).toContain('list_models');
+
+    onRefreshGrant();
+    setClaims({ roles: ['Admin'], ...user });
+    time += roleCheckIntervalMs;
+    expect(await toolNames()).toEqual(['get_logs']);
+    expect(await connectionRow()).toBeDefined();
+  });
+
   it('ends the connection once the role is removed, at the first call after the interval', async () => {
     const { target, cookie } = await signedIn(['Viewer'], 'info');
     const logs = captureLogs(target);

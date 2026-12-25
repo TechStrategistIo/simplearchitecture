@@ -6,6 +6,7 @@ import {
   passwordProblem,
   roles,
   type LocalUser,
+  type Role,
 } from '@simplearchitecture/shared';
 import { z } from 'zod';
 import { OidcGrantRefused } from '../auth/oidc.js';
@@ -35,6 +36,8 @@ export const lockMinutes = 15;
  */
 const initialAdminMark = 'admin';
 const defaultAdminName = 'Administrator';
+/** Viewer too: every user gets it unless someone chooses otherwise. */
+const initialAdminRoles: readonly Role[] = ['Admin', 'Viewer'];
 
 /** A refused request, with a message for the user (never internals). */
 export class UserRequestError extends Error {
@@ -233,7 +236,7 @@ export class LocalUserService {
     // A recovery takes over an `admin` that is still there, so the password on the host always works.
     await this.#db.query(
       `insert into local_users (id, user_name, display_name, email, roles, password_hash, must_change_password)
-       values ($1::uuid, $2, $3, null, array['Admin'], $4, true)
+       values ($1::uuid, $2, $3, null, $5::text[], $4, true)
        on conflict (user_name) do ${
          recovery
            ? `update set password_hash = excluded.password_hash, roles = excluded.roles,
@@ -246,6 +249,7 @@ export class LocalUserService {
         initialAdminMark,
         defaultAdminName,
         await hashPassword(initialPassword, this.#cost),
+        initialAdminRoles,
       ],
     );
     return 'created';

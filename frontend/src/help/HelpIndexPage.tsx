@@ -23,7 +23,7 @@ export function HelpIndexPage() {
   return (
     <HelpFrame
       title="Help"
-      lead="What you can do in each space, with the mouse and the keyboard. Your role decides which spaces you can use."
+      lead="What you can do in each space, with the mouse and the keyboard. Your roles decide which spaces you can use."
     >
       <ul className="help-cards">
         {spaces.map((space) => {
@@ -53,8 +53,9 @@ export function HelpIndexPage() {
 
       <h2>Roles</h2>
       <p>
-        Your organisation gives you your role at its sign-in provider. Each role includes the ones
-        above it. Without one of these roles you can&apos;t use the app; ask an administrator.
+        An administrator or your organisation&apos;s sign-in provider gives you your roles. Each
+        role opens one space, and you can have several. Without a role you can&apos;t use the app;
+        ask an administrator.
       </p>
       <div className="table-card help-table-wrap">
         <table className="help-table">
@@ -70,17 +71,17 @@ export function HelpIndexPage() {
             <tr>
               <td className="help-key">Viewer</td>
               <td>Viewing</td>
-              <td>Read every model and view</td>
+              <td>Read every model and view.</td>
             </tr>
             <tr>
               <td className="help-key">Modeller</td>
-              <td>Viewing, Modelling</td>
-              <td>Also change elements, relationships and views</td>
+              <td>Modelling</td>
+              <td>Read every model, and change elements, relationships and views.</td>
             </tr>
             <tr>
               <td className="help-key">Admin</td>
-              <td>Viewing, Modelling, Admin</td>
-              <td>Also import, export and delete models, and run the Admin pages</td>
+              <td>Admin</td>
+              <td>Create, import, export and delete models, and run the Admin pages.</td>
             </tr>
           </tbody>
         </table>

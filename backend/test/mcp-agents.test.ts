@@ -286,14 +286,38 @@ describe('an agent with a valid app-only token', () => {
     });
   });
 
-  it('gets Modeller rights only with the Admin app role', async () => {
+  it('gets nothing from the Admin app role: 403, as with no role', async () => {
     graph.agents.set(agentOid, { ...potting(), roles: [adminRole] });
     const target = await start();
-    const names = await toolNames(target, await agentToken());
-    expect(names).toContain('create_element');
-    expect(names).not.toContain('get_logs');
+    const token = await agentToken();
+    for (const res of [
+      await listModels(target, token),
+      await mcp(target, token, 'tools/call', { name: 'get_logs', arguments: {} }),
+    ]) {
+      expect(res.statusCode, res.body).toBe(403);
+      expect(res.json<{ error_description: string }>().error_description).toBe(
+        'The agent needs the Viewer or Modeller app role on SimpleArchitecture.',
+      );
+    }
     const [row] = await db.query<{ roles: unknown }>('select roles from mcp_agents');
-    expect(row?.roles).toEqual(['Modeller']);
+    expect(row?.roles).toEqual([]);
+  });
+
+  it('gets only the read tools with the Admin and Viewer app roles', async () => {
+    graph.agents.set(agentOid, { ...potting(), roles: [adminRole, viewerRole] });
+    const target = await start();
+    const names = await toolNames(target, await agentToken());
+    expect(names).toContain('list_models');
+    expect(names).not.toContain('create_element');
+    expect(names).not.toContain('get_logs');
+  });
+
+  it('gets nothing from an Admin role stored for it either', async () => {
+    const target = await start();
+    const token = await agentToken();
+    expect((await listModels(target, token)).statusCode).toBe(200);
+    await db.query(`update mcp_agents set roles = '["Admin"]'::jsonb`);
+    expect((await listModels(target, token)).statusCode).toBe(403);
   });
 
   it("ignores roles in the token, other apps' roles, and app roles not for applications", async () => {

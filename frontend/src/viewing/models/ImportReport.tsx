@@ -17,8 +17,21 @@ import { Link } from 'react-router';
 import { Icon, type IconName } from '../../icons';
 import { EdgeSample, TypeMark } from '../../metamodel-ui';
 import { counted, formatNumber } from '../../words';
-import { elementPath } from '../paths';
+import { elementPath, type ExplorerSpace } from '../paths';
 import { groupIssues, issueInWords, reasonInWords } from './words';
+
+/**
+ * The saved model and the space it opens in, so the report can link to its elements. Absent when
+ * nothing was saved, or the user has no space that opens a model.
+ */
+export interface OpensIn {
+  modelId: string;
+  space: ExplorerSpace;
+}
+
+function elementIn(opens: OpensIn, elementId: string): string {
+  return elementPath(opens.modelId, elementId, undefined, opens.space);
+}
 
 export type SectionKey =
   | 'errors'
@@ -284,8 +297,7 @@ function SkippedTable({ caption, counts }: { caption: string; counts: CountsByRe
 /** Issues grouped by code, each group collapsible, with an Open link when the issue names an element. */
 export function IssueGroups(props: {
   issues: readonly ValidationIssue[];
-  /** The saved model, so issues can link to their element. Absent when nothing was saved. */
-  modelId?: string;
+  opens?: OpensIn;
   severity: 'error' | 'warning';
   truncated: boolean;
   /** Open the groups by default (errors). */
@@ -309,8 +321,8 @@ export function IssueGroups(props: {
             {group.issues.map((issue, index) => (
               <li key={index}>
                 {issue.message}
-                {props.modelId !== undefined && issue.nodeId !== undefined && (
-                  <Link to={elementPath(props.modelId, issue.nodeId)}>Open</Link>
+                {props.opens !== undefined && issue.nodeId !== undefined && (
+                  <Link to={elementIn(props.opens, issue.nodeId)}>Open</Link>
                 )}
               </li>
             ))}
@@ -423,11 +435,11 @@ export function ReportSections(props: {
   changedElementKeys?: readonly ChangedPropertyKey[];
   /** What the import left out of the elements' Reference fields, per field. */
   leftOutReferences?: readonly LeftOutReferences[];
-  modelId?: string;
+  opens?: OpensIn;
   /** Rejected import: the Errors section comes first and is open. */
   rejected?: boolean;
 }) {
-  const { report, validation, modelId } = props;
+  const { report, validation, opens } = props;
   const sections: ReactNode[] = [];
 
   if (props.rejected === true) {
@@ -564,10 +576,10 @@ export function ReportSections(props: {
               functions.keptAsNodes.map((kept) => (
                 <tr key={kept.id}>
                   <td>
-                    {modelId === undefined ? (
+                    {opens === undefined ? (
                       kept.name || kept.id
                     ) : (
-                      <Link to={elementPath(modelId, kept.id)}>{kept.name || kept.id}</Link>
+                      <Link to={elementIn(opens, kept.id)}>{kept.name || kept.id}</Link>
                     )}
                   </td>
                 </tr>
@@ -799,7 +811,7 @@ export function ReportSections(props: {
           issues={validation.warnings}
           severity="warning"
           truncated={validation.truncated}
-          {...(modelId === undefined ? {} : { modelId })}
+          {...(opens === undefined ? {} : { opens })}
         />
       )}
     </Section>,

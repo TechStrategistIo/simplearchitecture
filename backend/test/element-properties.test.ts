@@ -30,6 +30,7 @@ import {
   withClaims,
 } from './helpers.js';
 import { createTestDb, resetTestDb, testConnection, type TestDb } from './pglite.js';
+import { mcpViewer } from './mcp-helpers.js';
 
 // Element properties an Admin defines (Admin → Properties, `for=element`), the server's rules for
 // element metadata that follow from them, import, delete and the MCP tools. Made-up data only.
@@ -373,8 +374,8 @@ describe('Admin-only element property changes', () => {
 
 describe('element metadata takes defined keys only', () => {
   it('refuses a new key on an element from a Modeller and from an Admin, and stores nothing', async () => {
-    for (const role of ['Modeller', 'Admin']) {
-      const { target, cookie } = await signedInAs([role]);
+    for (const roles of [['Modeller'], ['Admin', 'Modeller']]) {
+      const { target, cookie } = await signedInAs(roles);
       const before = await store.get(modelId);
       const changed = await call(target, 'PATCH', elementUrl('till'), cookie, {
         version: 1,
@@ -541,7 +542,7 @@ describe('deleting an element property', () => {
     const millId = (await store.save(mill, seeder)).id;
     const versions = () => db.query<{ version: number }>('select version from models order by id');
     const before = await versions();
-    const { target, cookie } = await signedInAs(['Admin']);
+    const { target, cookie } = await signedInAs(['Admin', 'Modeller']);
     const res = await call(target, 'DELETE', elementQuery('costCentre'), cookie);
     expect(res.statusCode).toBe(200);
     expect(res.json<DeletedElementPropertyResult>()).toEqual({
@@ -630,16 +631,16 @@ describe('the MCP tools', () => {
       seeder,
     );
     const mcp = new McpReadService(store, properties);
-    const oven = await mcp.element(modelId, 'oven');
+    const oven = await mcp.element(mcpViewer, modelId, 'oven');
     expect(oven.definedProperties).toEqual({
       'Cost centre': 'CC-2',
       feeds: [{ id: 'till', name: 'Till' }],
     });
     // The values as stored stay in `properties`.
     expect(oven.properties).toMatchObject({ costCentre: 'CC-2', feeds: ref('till') });
-    const found = await mcp.searchElements(modelId, { query: 'Baker' });
+    const found = await mcp.searchElements(mcpViewer, modelId, { query: 'Baker' });
     expect(found.elements[0]?.definedProperties).toEqual({ 'Cost centre': 'CC-1' });
-    const till = await mcp.element(modelId, 'till');
+    const till = await mcp.element(mcpViewer, modelId, 'till');
     expect(till).not.toHaveProperty('definedProperties');
   });
 });

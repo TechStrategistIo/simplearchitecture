@@ -23,7 +23,7 @@ import { requireMediaType } from './body.js';
  * The web app's side of connecting AI agents: the consent page reads a held authorize request and
  * posts the user's decision; the Connected apps page lists the user's own connections and
  * disconnects one. Any signed-in user may call these (someone who lost their role can still
- * disconnect); only Viewer or higher can allow. Allow sends the browser through the sign-in
+ * disconnect); only someone with a role can allow. Allow sends the browser through the sign-in
  * provider once more (see auth/auth.ts). The rules are in mcp-auth/oauth-service.ts.
  * Admin → Connected apps also lists the autonomous agents and blocks or unblocks one (see
  * mcp-auth/agent-service.ts).
@@ -163,7 +163,9 @@ export function agentRoutes(
         if (result.kind === 'not-allowed') {
           return reply
             .code(403)
-            .send(errorBody(403, 'You need the Viewer role or higher to connect an agent.'));
+            .send(
+              errorBody(403, 'You need the Viewer, Modeller or Admin role to connect an agent.'),
+            );
         }
         return { location: result.location };
       },

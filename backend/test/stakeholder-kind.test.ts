@@ -21,6 +21,7 @@ import { convertOef } from '../src/oef/mapper.js';
 import { PostgresModelStore } from '../src/storage/postgres-model-store.js';
 import { agreedMapping } from './helpers.js';
 import { createTestDb, resetTestDb, type TestDb } from './pglite.js';
+import { mcpViewer } from './mcp-helpers.js';
 
 // A Stakeholder's Kind: Human or AI Agent, missing read as Human. Made-up data: a small bakery
 // with a baker, an ordering bot, and stakeholders that held a custom "stakeholderKind" before it
@@ -318,7 +319,7 @@ describe('MCP read tools: Kind', () => {
   it('says each Stakeholder Kind as read, keeps the stored value in properties, and filters by it', async () => {
     const { store, modelId } = await setup();
     const service = new McpReadService(store);
-    const bot = await service.element(modelId, 'bot');
+    const bot = await service.element(mcpViewer, modelId, 'bot');
     expect(bot).toMatchObject({
       id: 'bot',
       type: 'Stakeholder',
@@ -330,29 +331,31 @@ describe('MCP read tools: Kind', () => {
       name: 'Oven planner',
       type: 'Application',
     });
-    expect(await service.element(modelId, 'baker')).toMatchObject({ stakeholderKind: 'Human' });
-    expect(await service.element(modelId, 'odd')).toMatchObject({
+    expect(await service.element(mcpViewer, modelId, 'baker')).toMatchObject({
+      stakeholderKind: 'Human',
+    });
+    expect(await service.element(mcpViewer, modelId, 'odd')).toMatchObject({
       stakeholderKind: 'Human',
       properties: { stakeholderKind: 'robot' },
     });
-    expect(await service.element(modelId, 'oven')).not.toHaveProperty('stakeholderKind');
+    expect(await service.element(mcpViewer, modelId, 'oven')).not.toHaveProperty('stakeholderKind');
 
-    const agents = await service.searchElements(modelId, {
+    const agents = await service.searchElements(mcpViewer, modelId, {
       type: 'Stakeholder',
       filters: { stakeholderKind: ['AI Agent'] },
     });
     expect(agents.elements.map((element) => element.id)).toEqual(['bot']);
     // The hint's search for people: Stakeholders without Kind are Human; other types never match.
-    const people = await service.searchElements(modelId, {
+    const people = await service.searchElements(mcpViewer, modelId, {
       type: 'Stakeholder',
       filters: { stakeholderKind: ['Human'] },
     });
     expect(people.elements.map((element) => element.id)).toEqual(['baker', 'listed']);
-    const anyType = await service.searchElements(modelId, {
+    const anyType = await service.searchElements(mcpViewer, modelId, {
       filters: { stakeholderKind: ['AI Agent'] },
     });
     expect(anyType.elements.map((element) => element.id)).toEqual(['bot']);
-    const neighbours = await service.neighbours(modelId, 'oven', 1);
+    const neighbours = await service.neighbours(mcpViewer, modelId, 'oven', 1);
     expect(neighbours.elements).toContainEqual({
       id: 'bot',
       name: 'Order bot',

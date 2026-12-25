@@ -176,8 +176,8 @@ describe('which tools an agent gets', () => {
     }
   });
 
-  it('gives an Admin the write tools too', async () => {
-    const { target, tokens } = await connected(['Admin']);
+  it('gives an Admin the write tools only with the Modeller role too', async () => {
+    const { target, tokens } = await connected(['Admin', 'Modeller']);
     const res = await mcp(target, tokens.access_token, 'tools/list');
     const names = res
       .json<{ result: { tools: { name: string }[] } }>()

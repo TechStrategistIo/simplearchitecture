@@ -72,15 +72,15 @@ interface ModelTableProps {
   onExport?: (model: ModelSummary) => void;
   /** The models being exported: their buttons wait, keeping focus (a disabled button loses it). */
   exporting?: ReadonlySet<string>;
-  /** Keeps a reference to each name link, so focus can move to a row after a delete. */
-  nameLink: (id: string, element: HTMLAnchorElement | null) => void;
-  /** Where a model opens (Viewing unless given). */
-  space?: ExplorerSpace;
+  /** Keeps a reference to each name (a link, or text when there is no space), so focus can move to a row after a delete. */
+  nameLink: (id: string, element: HTMLElement | null) => void;
+  /** Where a model opens. Null: nowhere, so its name is plain text and it has no Open button. */
+  space: ExplorerSpace | null;
 }
 
 /** The stored models as a sortable table. */
 export function ModelTable(props: ModelTableProps) {
-  const { models, sort, canDelete } = props;
+  const { models, sort, canDelete, space } = props;
 
   const header = (key: SortKey) => {
     const active = sort.key === key;
@@ -148,14 +148,27 @@ export function ModelTable(props: ModelTableProps) {
             : models.map((model) => (
                 <tr key={model.id} className={model.id === props.newId ? 'is-new' : undefined}>
                   <td className="name-cell">
-                    <Link
-                      to={modelPath(model.id, props.space)}
-                      ref={(element) => {
-                        props.nameLink(model.id, element);
-                      }}
-                    >
-                      {model.name}
-                    </Link>
+                    {space === null ? (
+                      // Not a tab stop, but focus comes here when the row above was deleted.
+                      <span
+                        className="name-text"
+                        tabIndex={-1}
+                        ref={(element) => {
+                          props.nameLink(model.id, element);
+                        }}
+                      >
+                        {model.name}
+                      </span>
+                    ) : (
+                      <Link
+                        to={modelPath(model.id, space)}
+                        ref={(element) => {
+                          props.nameLink(model.id, element);
+                        }}
+                      >
+                        {model.name}
+                      </Link>
+                    )}
                     <span className="by-line">{model.createdBy.name}</span>
                   </td>
                   <td className="n">{formatNumber(model.nodeCount)}</td>
@@ -165,14 +178,16 @@ export function ModelTable(props: ModelTableProps) {
                     {formatDate(model.createdAt)}
                   </td>
                   <td className="act">
-                    <Link
-                      className="btn"
-                      to={modelPath(model.id, props.space)}
-                      aria-label={`Open ${model.name} in the explorer`}
-                    >
-                      <Icon name="eye" size="sm" />
-                      Open
-                    </Link>
+                    {space !== null && (
+                      <Link
+                        className="btn"
+                        to={modelPath(model.id, space)}
+                        aria-label={`Open ${model.name} in the explorer`}
+                      >
+                        <Icon name="eye" size="sm" />
+                        Open
+                      </Link>
+                    )}
                     {props.onExport && (
                       <button
                         className="icon-btn"

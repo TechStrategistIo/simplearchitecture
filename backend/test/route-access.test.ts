@@ -15,7 +15,18 @@ import {
 } from './helpers.js';
 
 /** 'oauth' and 'mcp': the AI agents' endpoints, which never take the session as a sign-in. */
-type Level = 'public' | 'authenticated' | 'viewing' | 'modelling' | 'admin' | 'oauth' | 'mcp';
+type Level =
+  | 'public'
+  | 'authenticated'
+  | 'viewing'
+  | 'modelling'
+  | 'admin'
+  /** Any space at all: Viewing, Modelling or Admin. */
+  | 'any space'
+  /** Viewing or Modelling, not Admin alone. */
+  | 'viewing or modelling'
+  | 'oauth'
+  | 'mcp';
 
 /** Every route and who may call it. A new route fails the first test until it is listed here. */
 const expectedAccess: Record<string, Level> = {
@@ -32,10 +43,10 @@ const expectedAccess: Record<string, Level> = {
   'GET /manifest.webmanifest': 'public',
   'GET /api/me': 'authenticated',
   'POST /api/me/password': 'authenticated',
-  'GET /api/about': 'viewing',
+  'GET /api/about': 'any space',
   'GET /api/viewing/ping': 'viewing',
-  'GET /api/models': 'viewing',
-  'GET /api/models/:id': 'viewing',
+  'GET /api/models': 'any space',
+  'GET /api/models/:id': 'any space',
   'GET /api/modelling/ping': 'modelling',
   'POST /api/import/jgf': 'modelling',
   'POST /api/import/oef': 'modelling',
@@ -48,9 +59,9 @@ const expectedAccess: Record<string, Level> = {
   'POST /api/models/:id/relationships': 'modelling',
   'PATCH /api/models/:id/relationships/:relationshipId': 'modelling',
   'DELETE /api/models/:id/relationships/:relationshipId': 'modelling',
-  'GET /api/models/:id/views': 'viewing',
-  'GET /api/models/:id/elements/:elementId/views': 'viewing',
-  'GET /api/models/:id/views/:viewId': 'viewing',
+  'GET /api/models/:id/views': 'viewing or modelling',
+  'GET /api/models/:id/elements/:elementId/views': 'viewing or modelling',
+  'GET /api/models/:id/views/:viewId': 'viewing or modelling',
   'POST /api/models/:id/views': 'modelling',
   'PATCH /api/models/:id/views/:viewId': 'modelling',
   'PUT /api/models/:id/views/:viewId/folder': 'modelling',
@@ -58,7 +69,7 @@ const expectedAccess: Record<string, Level> = {
   'PUT /api/models/:id/views/:viewId/contents': 'modelling',
   'PUT /api/models/:id/views/:viewId/layout': 'modelling',
   'DELETE /api/models/:id/views/:viewId': 'modelling',
-  'GET /api/properties': 'viewing',
+  'GET /api/properties': 'any space',
   'GET /api/properties/usage': 'admin',
   'POST /api/properties': 'admin',
   'PATCH /api/properties': 'admin',
@@ -115,15 +126,27 @@ const agentAccess: Record<string, Level> = {
   'POST /api/admin/autonomous-agents/:id': 'admin',
 };
 
-/** Who gets past each level. Roles are cumulative: Admin includes Modeller includes Viewer. */
+const signedIn: Level[] = ['public', 'authenticated'];
+const viewer: Level[] = ['viewing', 'any space', 'viewing or modelling'];
+const modeller: Level[] = ['modelling', 'any space', 'viewing or modelling'];
+const admin: Level[] = ['admin', 'any space'];
+
+/** Every role, for the checks that must refuse even the user who may do everything. */
+const allRoles = 'Admin+Modeller+Viewer';
+
+/** Who gets past each level: each role its own space only, and several roles the union. */
 const allowedFor: Record<string, Level[]> = {
-  'no role': ['public', 'authenticated'],
+  'no role': signedIn,
   // A value that matches none of the configured roles counts as no role.
-  Superuser: ['public', 'authenticated'],
-  admin: ['public', 'authenticated'],
-  Viewer: ['public', 'authenticated', 'viewing'],
-  Modeller: ['public', 'authenticated', 'viewing', 'modelling'],
-  Admin: ['public', 'authenticated', 'viewing', 'modelling', 'admin'],
+  Superuser: signedIn,
+  admin: signedIn,
+  Viewer: [...signedIn, ...viewer],
+  Modeller: [...signedIn, ...modeller],
+  Admin: [...signedIn, ...admin],
+  'Modeller+Viewer': [...signedIn, ...modeller, ...viewer],
+  'Admin+Viewer': [...signedIn, ...admin, ...viewer],
+  'Admin+Modeller': [...signedIn, ...admin, ...modeller],
+  [allRoles]: [...signedIn, ...admin, ...modeller, ...viewer],
 };
 
 /** The routes a browser calls with its session, which the CSRF check covers. */
@@ -144,7 +167,7 @@ describe('access to every route', () => {
   const sessionFor = async (who: string): Promise<string> => {
     idp.service.removeAllListeners('beforeTokenSigning');
     withClaims(idp, {
-      roles: who === 'no role' ? [] : [who],
+      roles: who === 'no role' ? [] : who.split('+'),
       oid: `made-up-${who}`,
       name: `Made-up ${who}`,
     });
@@ -202,7 +225,7 @@ describe('access to every route', () => {
   });
 
   it('treats a session cookie it never issued as signed out', async () => {
-    const forged = (cookies.get('Admin') ?? '').replace(/=.*/, '=made-up-session-id');
+    const forged = (cookies.get(allRoles) ?? '').replace(/=.*/, '=made-up-session-id');
     expect(forged).toContain('=made-up-session-id');
     for (const [route, level] of Object.entries(access)) {
       if (level === 'public' || level === 'oauth') continue;
@@ -211,8 +234,8 @@ describe('access to every route', () => {
     }
   });
 
-  it('refuses every state-changing route from another origin or none, even for an Admin', async () => {
-    const cookie = cookies.get('Admin') ?? '';
+  it('refuses every state-changing route from another origin or none, even with every role', async () => {
+    const cookie = cookies.get(allRoles) ?? '';
     for (const route of browserStateChanging(access)) {
       const [method = 'POST', pattern = ''] = route.split(' ');
       const url = pattern.replaceAll(/:[A-Za-z]+/g, '11111111-1111-4111-8111-111111111111');
@@ -227,8 +250,8 @@ describe('access to every route', () => {
     }
   });
 
-  it("refuses the agents' endpoints from another origin, even for an Admin, but not without one", async () => {
-    const cookie = cookies.get('Admin') ?? '';
+  it("refuses the agents' endpoints from another origin, even with every role, but not without one", async () => {
+    const cookie = cookies.get(allRoles) ?? '';
     for (const [route, level] of Object.entries(access)) {
       if (level !== 'oauth' && level !== 'mcp') continue;
       const [method = 'POST', url = ''] = route.split(' ');
@@ -253,7 +276,7 @@ describe('access to every route', () => {
     }
   });
 
-  it.each(Object.keys(allowedFor))('gives %s exactly the access of its role', async (who) => {
+  it.each(Object.keys(allowedFor))('gives %s exactly the access of its roles', async (who) => {
     const cookie = cookies.get(who);
     const allowed = allowedFor[who] ?? [];
     for (const [route, level] of Object.entries(access)) {
@@ -276,6 +299,9 @@ describe('access to every route', () => {
     expect((await head('/api/models', cookies.get('no role'))).statusCode).toBe(403);
     expect((await head('/api/admin/database', cookies.get('Modeller'))).statusCode).toBe(403);
     expect((await head('/api/models', cookies.get('Viewer'))).statusCode).toBe(200);
+    expect((await head('/api/models', cookies.get('Admin'))).statusCode).toBe(200);
+    expect((await head('/api/modelling/ping', cookies.get('Admin'))).statusCode).toBe(403);
+    expect((await head('/api/viewing/ping', cookies.get('Modeller'))).statusCode).toBe(403);
   });
 });
 

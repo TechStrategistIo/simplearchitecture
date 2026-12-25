@@ -19,7 +19,7 @@ import { invalidModelIdMessage } from './models.js';
 
 /** What the element and relationship routes share: the actor, the answers to refusals, logging. */
 
-// Editing is modelling: Modeller and Admin.
+// Editing is modelling: the Modeller role.
 export const modelling = { access: { space: 'modelling' } } as const;
 
 export function actor(request: FastifyRequest): { id: string; name: string } {

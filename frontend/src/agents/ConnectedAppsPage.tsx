@@ -1,4 +1,4 @@
-import type { ConnectedApp } from '@simplearchitecture/shared';
+import type { ConnectedApp, Space } from '@simplearchitecture/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { disconnectApp, listConnectedApps } from '../api';
 import { useMe } from '../auth';
@@ -15,6 +15,19 @@ export const dateFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
+
+/** What the user's agents can do: the tools their roles give (see mcp-server.ts). */
+function agentsCan(spaces: readonly Space[]): string {
+  const canChange = spaces.includes('modelling');
+  const canRead = canChange || spaces.includes('viewing');
+  const reads = [
+    ...(canRead ? ['the models'] : []),
+    ...(spaces.includes('admin') ? ["the app's logs"] : []),
+  ].join(' and ');
+  if (reads === '') return "These AI agents can't read anything while you have no role.";
+  if (!canChange) return `These AI agents can read ${reads}.`;
+  return `These AI agents can read ${reads}, and add and change elements and relationships as you.`;
+}
 
 type Load = { status: 'loading' } | { status: 'ready'; apps: ConnectedApp[] } | { status: 'error' };
 
@@ -119,7 +132,7 @@ export function AgentAddress() {
 export function ConnectedAppsPage() {
   usePageTitle('Connected apps');
   const me = useMe();
-  const hasRole = me.spaces.includes('viewing');
+  const hasRole = me.spaces.length > 0;
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [busy, setBusy] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
@@ -187,11 +200,8 @@ export function ConnectedAppsPage() {
               Connected apps
             </h1>
             <p>
-              {me.spaces.includes('modelling')
-                ? 'These AI agents can read the models you can see in Viewing, and add and change elements and relationships as you. '
-                : 'These AI agents can read the models you can see in Viewing. '}
-              Signing out of this browser doesn&apos;t disconnect them. A connection ends when it is
-              unused for 30 days or your access changes.
+              {agentsCan(me.spaces)} Signing out of this browser doesn&apos;t disconnect them. A
+              connection ends when it is unused for 30 days or your access changes.
             </p>
           </div>
         </div>
@@ -242,7 +252,7 @@ export function ConnectedAppsPage() {
             <p>
               {hasRole
                 ? 'To connect one, add the address above in your AI agent and sign in when it asks.'
-                : 'To connect one, you need the Viewer role or higher. Ask an administrator.'}
+                : 'To connect one, you need a role. Ask an administrator.'}
             </p>
           </div>
         )}

@@ -152,8 +152,7 @@ function NoAccessNotice({ space }: { space: Space }) {
       <Icon name="lock" />
       <span>
         You don&apos;t have access to {label}. It is for people with the{' '}
-        {requiredRoleForSpace[space]} role{space === 'admin' ? '' : ' or higher'}. Ask an
-        administrator if you need it.
+        {requiredRoleForSpace[space]} role. Ask an administrator if you need it.
       </span>
     </p>
   );
