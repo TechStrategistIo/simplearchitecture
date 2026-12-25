@@ -1,11 +1,12 @@
-import type {
-  ApiError,
-  DeletedElementPropertyResult,
-  DeletedRelationshipPropertyResult,
-  ElementPropertyResult,
-  RelationshipPropertyListResponse,
-  RelationshipPropertyResult,
-  RelationshipPropertyUsageResponse,
+import {
+  spaces,
+  type ApiError,
+  type DeletedElementPropertyResult,
+  type DeletedRelationshipPropertyResult,
+  type ElementPropertyResult,
+  type RelationshipPropertyListResponse,
+  type RelationshipPropertyResult,
+  type RelationshipPropertyUsageResponse,
 } from '@simplearchitecture/shared';
 import type { FastifyPluginAsync } from 'fastify';
 import { propertyBodyLimit } from '../limits.js';
@@ -16,7 +17,7 @@ import { actor, refused } from './editing.js';
 const jsonOnly = requireMediaType(['application/json'], 'Send the property as application/json');
 
 // Everyone with a role reads the definitions; only Admins change them or see how they're used.
-const viewing = { access: { space: 'viewing' } } as const;
+const anySpace = { access: { space: spaces } } as const;
 const admin = { access: { space: 'admin' } } as const;
 
 /**
@@ -31,7 +32,7 @@ export function propertyRoutes(service: PropertyService): FastifyPluginAsync {
   return async (app) => {
     app.get<{ Reply: RelationshipPropertyListResponse }>(
       '/api/properties',
-      { config: viewing },
+      { config: anySpace },
       async () => ({
         properties: await service.list(),
         elementProperties: await service.listElements(),

@@ -322,7 +322,7 @@ describe('POST /api/models/new', () => {
 
 describe('a new model with PostgreSQL', () => {
   it('is stored, listed, and takes its first element', async () => {
-    const { target, cookie } = await start({ roles: ['Admin'] });
+    const { target, cookie } = await start({ roles: ['Admin', 'Modeller'] });
     const res = await post(target, { cookie });
     expect(res.statusCode).toBe(201);
     const { model } = res.json<NewModelResult>();

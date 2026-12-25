@@ -16,6 +16,7 @@ import {
   apiError,
   currentLocation,
   modeller,
+  modellerAndViewer,
   renderAt,
   requests,
   stubApi,
@@ -206,7 +207,7 @@ const tree = () => screen.getByRole('tree', { name: 'Elements by type' });
 
 async function openForm(path: string, options: Parameters<typeof api>[0] = {}) {
   const { handler, server } = api(options);
-  const fetchMock = stubApi(modeller, handler);
+  const fetchMock = stubApi(modellerAndViewer, handler);
   renderAt(path);
   const form = await screen.findByRole('form', { name: /^Edit / });
   // The version is read for the next save.
@@ -613,7 +614,7 @@ describe('Modelling with a models list that has no editing flag', () => {
 describe('Viewing', () => {
   it('links Modellers to the same element in Modelling, and not Viewers', async () => {
     const { handler } = api();
-    stubApi(modeller, handler);
+    stubApi(modellerAndViewer, handler);
     const view = renderAt(`/viewing/models/${bakeryId}/elements/till?depth=2`);
     const link = await screen.findByRole('link', { name: 'Open in Modelling' });
     expect(link.getAttribute('href')).toBe(`${at('till')}?depth=2`);

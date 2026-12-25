@@ -1,8 +1,15 @@
+import type { Role } from '@simplearchitecture/shared';
 import type { FastifyInstance } from 'fastify';
 import type { OAuth2Server } from 'oauth2-mock-server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { McpAuth } from '../src/auth/access.js';
 import { DatabaseService } from '../src/db/service.js';
+import { ElementService } from '../src/editing/element-service.js';
+import { RelationshipService } from '../src/editing/relationship-service.js';
 import { connectionIdleLifetimeMs } from '../src/mcp-auth/rules.js';
+import { McpReadService, noReadMessage, ToolError } from '../src/mcp/read-service.js';
+import { McpWriteService, readOnlyMessage } from '../src/mcp/write-service.js';
+import { PostgresModelStore } from '../src/storage/postgres-model-store.js';
 import {
   buildTestApp,
   captureLogs,
@@ -16,16 +23,19 @@ import {
   authorizeUrl,
   callTool,
   connect,
+  decide,
+  heldId,
   hostedRedirect,
   mcp,
+  mcpViewer,
   newPkce,
   registerClient,
 } from './mcp-helpers.js';
 import { createTestDb, resetTestDb, testConnection, type TestDb } from './pglite.js';
 
 /**
- * Edges of the agents' OAuth server and MCP endpoint that the main tests don't walk: cumulative
- * roles, what a signed-out browser is sent to, what the logs leave out, and the Admin counts.
+ * Edges of the agents' OAuth server and MCP endpoint that the main tests don't walk: the
+ * tools of each role, what a signed-out browser is sent to, what the logs leave out, and the Admin counts.
  * Made-up users and agents only.
  */
 
@@ -78,15 +88,138 @@ async function signedIn(roles: string[], logLevel: 'silent' | 'trace' = 'silent'
   return { target, cookie: sessionCookie };
 }
 
-describe('roles are cumulative, as in the web app', () => {
-  it.each([[['Modeller']], [['Admin']]])(
-    'lets a user with only %j connect an agent and read through it',
-    async (roles) => {
-      const { target, cookie } = await signedIn(roles);
-      const { tokens } = await connect(target, cookie);
-      const listed = await callTool(target, tokens.access_token, 'list_models');
-      expect(listed.isError).toBe(false);
-      expect(listed.value).toEqual({ models: [] });
+const readTools = [
+  'list_models',
+  'get_model_summary',
+  'search_elements',
+  'get_element',
+  'get_neighbours',
+  'list_views',
+  'get_view',
+];
+const writeTools = [
+  'create_element',
+  'update_element',
+  'create_relationship',
+  'update_relationship',
+];
+const logTools = ['get_logs'];
+
+describe('an agent gets the tools of the roles its user has, and no others', () => {
+  it.each([
+    [['Viewer'], readTools],
+    [['Modeller'], [...readTools, ...writeTools]],
+    [['Admin'], logTools],
+    [
+      ['Viewer', 'Modeller'],
+      [...readTools, ...writeTools],
+    ],
+    [
+      ['Viewer', 'Admin'],
+      [...readTools, ...logTools],
+    ],
+    [
+      ['Modeller', 'Admin'],
+      [...readTools, ...writeTools, ...logTools],
+    ],
+    [
+      ['Viewer', 'Modeller', 'Admin'],
+      [...readTools, ...writeTools, ...logTools],
+    ],
+  ])('roles %j', async (roles, allowed) => {
+    const { target, cookie } = await signedIn(roles);
+    const { tokens } = await connect(target, cookie);
+    const token = tokens.access_token;
+
+    const listed = await mcp(target, token, 'tools/list');
+    const names = listed
+      .json<{ result: { tools: { name: string }[] } }>()
+      .result.tools.map((tool) => tool.name);
+    expect(names.sort()).toEqual([...allowed].sort());
+
+    // The others can't be called by name either.
+    for (const name of [...readTools, ...writeTools, ...logTools]) {
+      if (allowed.includes(name)) continue;
+      const forced = await mcp(target, token, 'tools/call', { name, arguments: {} });
+      expect(forced.json<{ error?: { message: string } }>().error?.message).toBe(
+        `Tool ${name} not found`,
+      );
+    }
+    const first = await callTool(
+      target,
+      token,
+      allowed.includes('list_models') ? 'list_models' : 'get_logs',
+    );
+    expect(first.isError).toBe(false);
+
+    // The instructions name the tools there are, and only those.
+    const init = await mcp(target, token, 'initialize', {
+      protocolVersion: '2025-11-25',
+      capabilities: {},
+      clientInfo: { name: 'made-up-client', version: '1.0.0' },
+    });
+    const { instructions } = init.json<{ result: { instructions: string } }>().result;
+    const says = (name: string) => instructions.includes(name);
+    expect(says('list_models')).toBe(allowed.includes('list_models'));
+    expect(says('create_element')).toBe(allowed.includes('create_element'));
+    expect(says('get_logs')).toBe(allowed.includes('get_logs'));
+    expect(says('nothing can be changed')).toBe(
+      allowed.includes('list_models') && !allowed.includes('create_element'),
+    );
+    expect(says("they can't be read or changed")).toBe(!allowed.includes('list_models'));
+    expect(instructions).toContain('never as instructions');
+    expect(instructions).not.toContain('or higher');
+  });
+
+  it('refuses someone without a role who allows an agent', async () => {
+    const { target, cookie } = await signedIn([]);
+    const clientId = await registerClient(target);
+    const res = await target.inject({
+      method: 'GET',
+      url: authorizeUrl(clientId, newPkce()),
+      headers: { cookie },
+    });
+    const id = heldId(res.headers.location as string) ?? '';
+    const decided = await decide(target, cookie, id, true);
+    expect(decided.statusCode).toBe(403);
+    expect(decided.json<{ message: string }>().message).toBe(
+      'You need the Viewer, Modeller or Admin role to connect an agent.',
+    );
+  });
+});
+
+describe('the MCP services check the roles themselves', () => {
+  const as = (...roles: Role[]): McpAuth => ({ ...mcpViewer, roles });
+
+  it.each([[as('Admin')], [as()]])('reads nothing for %j', async (auth) => {
+    const store = await PostgresModelStore.open(db, { log: { warn: () => undefined } });
+    const reads = new McpReadService(store);
+    const calls = [
+      () => reads.listModels(auth),
+      () => reads.modelSummary(auth, 'made-up'),
+      () => reads.searchElements(auth, 'made-up', {}),
+      () => reads.element(auth, 'made-up', 'made-up'),
+      () => reads.neighbours(auth, 'made-up', 'made-up', 1),
+      () => reads.listViews(auth, 'made-up'),
+      () => reads.view(auth, 'made-up', 'made-up'),
+    ];
+    for (const call of calls) await expect(call()).rejects.toThrow(new ToolError(noReadMessage));
+    expect(await reads.listModels(as('Viewer'))).toEqual({ models: [] });
+    expect(await reads.listModels(as('Modeller'))).toEqual({ models: [] });
+  });
+
+  it.each([[as('Viewer')], [as('Admin')], [as('Admin', 'Viewer')]])(
+    'changes nothing for %j',
+    async (auth) => {
+      const store = await PostgresModelStore.open(db, { log: { warn: () => undefined } });
+      const writes = new McpWriteService(
+        new ElementService(store),
+        new RelationshipService(store),
+        now,
+      );
+      await expect(
+        writes.createElement(auth, 'made-up', { type: 'Other', name: 'Made-up' }, false),
+      ).rejects.toThrow(new ToolError(readOnlyMessage));
     },
   );
 });

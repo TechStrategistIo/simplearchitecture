@@ -8,7 +8,7 @@ import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { Icon } from '../../icons';
 import { counted } from '../../words';
-import { modelPath } from '../paths';
+import { modelPath, type ExplorerSpace } from '../paths';
 import { ReportChips, ReportSections, summaryChips } from './ImportReport';
 import { fileSize, importFailureHeading, type ImportFormat } from './words';
 
@@ -29,13 +29,23 @@ interface ImportPanelProps {
   state: ImportState;
   onDismiss: () => void;
   onChooseFile: () => void;
+  /** Where a model opens. Null: nowhere, so nothing here links to it. */
+  openSpace: ExplorerSpace | null;
+  /** The user has Modelling, where a new model gets its first element. */
+  canModel: boolean;
 }
 
 /**
  * The import panel above the model list: progress, result, rejection or failure; also the result
  * of New model.
  */
-export function ImportPanel({ state, onDismiss, onChooseFile }: ImportPanelProps) {
+export function ImportPanel({
+  state,
+  onDismiss,
+  onChooseFile,
+  openSpace,
+  canModel,
+}: ImportPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const finished =
     state.kind === 'done' ||
@@ -116,9 +126,11 @@ export function ImportPanel({ state, onDismiss, onChooseFile }: ImportPanelProps
               </p>
             </div>
             <div className="actions">
-              <Link className="btn primary" to={modelPath(model.id)}>
-                Open in explorer
-              </Link>
+              {openSpace !== null && (
+                <Link className="btn primary" to={modelPath(model.id, openSpace)}>
+                  Open in explorer
+                </Link>
+              )}
               <button
                 className="btn"
                 type="button"
@@ -149,7 +161,7 @@ export function ImportPanel({ state, onDismiss, onChooseFile }: ImportPanelProps
             changedKeys={changedKeys}
             changedElementKeys={changedElementKeys}
             leftOutReferences={leftOutReferences}
-            modelId={model.id}
+            {...(openSpace === null ? {} : { opens: { modelId: model.id, space: openSpace } })}
           />
         </section>
       );
@@ -167,12 +179,18 @@ export function ImportPanel({ state, onDismiss, onChooseFile }: ImportPanelProps
               <h2 id="import-result-title" ref={heading} tabIndex={-1}>
                 Created “{model.name}”
               </h2>
-              <p>An empty model. Open it in Modelling to add its first element.</p>
+              <p>
+                {canModel
+                  ? 'An empty model. Open it in Modelling to add its first element.'
+                  : 'An empty model. Someone with the Modeller role can add its first element.'}
+              </p>
             </div>
             <div className="actions">
-              <Link className="btn primary" to={modelPath(model.id, 'modelling')}>
-                Open in Modelling
-              </Link>
+              {canModel && (
+                <Link className="btn primary" to={modelPath(model.id, 'modelling')}>
+                  Open in Modelling
+                </Link>
+              )}
               <button
                 className="btn"
                 type="button"

@@ -2,8 +2,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { bakerySummary } from './fixtures';
 import {
-  admin,
   apiError,
+  everyRole,
   expectNoSeriousAxeViolations,
   renderAt,
   requests,
@@ -39,7 +39,7 @@ const section = () => screen.getByRole('region', { name: 'Damaged models' });
 
 describe('damaged models on Admin → Models', () => {
   it('lists them by id with no content or counts, and deletes one after confirming', async () => {
-    const fetchMock = stubApi(admin, api([damagedA, damagedB]));
+    const fetchMock = stubApi(everyRole, api([damagedA, damagedB]));
     renderAt('/admin/models');
 
     await screen.findByRole('heading', { name: 'Damaged models' });
@@ -91,7 +91,7 @@ describe('damaged models on Admin → Models', () => {
   });
 
   it('shows nothing when there are none, or when the list fails', async () => {
-    stubApi(admin, api([]));
+    stubApi(everyRole, api([]));
     const { unmount } = renderAt('/admin/models');
     await screen.findByRole('link', { name: 'Bakery landscape' });
     expect(screen.queryByRole('heading', { name: 'Damaged models' })).toBeNull();
@@ -99,7 +99,7 @@ describe('damaged models on Admin → Models', () => {
 
     const failing: Handler = ({ url }) =>
       url === '/api/admin/models/damaged' ? apiError(500, 'Made-up failure') : undefined;
-    const fetchMock = stubApi(admin, failing, api([damagedA]));
+    const fetchMock = stubApi(everyRole, failing, api([damagedA]));
     renderAt('/admin/models');
     await screen.findByRole('link', { name: 'Bakery landscape' });
     await waitFor(() => {
@@ -110,7 +110,7 @@ describe('damaged models on Admin → Models', () => {
   });
 
   it('is never asked for or shown in Viewing, even for an Admin', async () => {
-    for (const me of [viewer, admin]) {
+    for (const me of [viewer, everyRole]) {
       const fetchMock = stubApi(me, api([damagedA]));
       const { unmount } = renderAt('/viewing');
       await screen.findByRole('link', { name: 'Bakery landscape' });
@@ -121,7 +121,7 @@ describe('damaged models on Admin → Models', () => {
   });
 
   it('has no serious axe issues with damaged models listed', async () => {
-    stubApi(admin, api([damagedA]));
+    stubApi(everyRole, api([damagedA]));
     renderAt('/admin/models');
     await screen.findByRole('heading', { name: 'Damaged models' });
     await expectNoSeriousAxeViolations();

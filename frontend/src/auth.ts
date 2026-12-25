@@ -72,7 +72,7 @@ export function useMe(): MeResponse {
   return me;
 }
 
-/** All of the user's known roles, highest first, e.g. "Admin · Modeller". Display only. */
+/** All of the user's known roles, in the order of `roles`, e.g. "Admin · Modeller". Display only. */
 export function roleLabel(me: MeResponse): string {
   const known = knownRoles(me.roles);
   return known.length > 0 ? known.join(' · ') : 'No role';

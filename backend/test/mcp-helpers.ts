@@ -1,12 +1,22 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { expect } from 'vitest';
+import type { McpAuth } from '../src/auth/access.js';
 import { webOrigin } from './helpers.js';
 
 /** Made-up AI agents: a native one on a loopback port, and a hosted one. */
 export const loopbackRedirect = 'http://127.0.0.1:33418/callback';
 export const hostedRedirect = 'https://agent.example.test/oauth/callback';
 export const resource = 'http://localhost:5173/mcp';
+
+/** A made-up Viewer's connection, for tests that call the MCP services themselves. */
+export const mcpViewer: McpAuth = {
+  userId: 'made-up-viewer',
+  userName: 'Made-up viewer',
+  roles: ['Viewer'],
+  clientId: 'made-up-client',
+  connectionId: 'made-up-connection',
+};
 
 export interface Pkce {
   verifier: string;

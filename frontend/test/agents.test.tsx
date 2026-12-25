@@ -3,6 +3,7 @@ import type {
   AgentRequest,
   ConnectedApp,
   MeResponse,
+  Role,
 } from '@simplearchitecture/shared';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +18,7 @@ import {
   renderAt,
   requests,
   stubApi,
+  userWith,
   viewer,
   type Handler,
 } from './helpers';
@@ -189,10 +191,7 @@ describe('the consent page', () => {
       within(can)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual([
-      'Read the models you can see in Viewing',
-      "It can't change, add or delete anything",
-    ]);
+    ).toEqual(['Read the models', "It can't change, add or delete anything"]);
   });
 
   it('tells a Modeller the agent can add and change elements and relationships, never delete', async () => {
@@ -204,10 +203,48 @@ describe('the consent page', () => {
         .getAllByRole('listitem')
         .map((item) => item.textContent),
     ).toEqual([
-      'Read the models you can see in Viewing',
+      'Read the models',
       'Add and change elements and relationships, as you, one at a time',
       "It can't delete anything",
     ]);
+    await expectNoSeriousAxeViolations();
+  });
+
+  const canRead = 'Read the models';
+  const canChange = 'Add and change elements and relationships, as you, one at a time';
+  const canReadLogs = "Read the app's logs";
+  const noDelete = "It can't delete anything";
+  const noChange = "It can't change, add or delete anything";
+  it.each([
+    [['Viewer'], [canRead, noChange]],
+    [['Modeller'], [canRead, canChange, noDelete]],
+    [['Admin'], [canReadLogs, "It can't read the models", noChange]],
+    [
+      ['Modeller', 'Viewer'],
+      [canRead, canChange, noDelete],
+    ],
+    [
+      ['Admin', 'Viewer'],
+      [canRead, canReadLogs, noChange],
+    ],
+    [
+      ['Admin', 'Modeller'],
+      [canRead, canChange, canReadLogs, noDelete],
+    ],
+    [
+      ['Admin', 'Modeller', 'Viewer'],
+      [canRead, canChange, canReadLogs, noDelete],
+    ],
+  ] as [Role[], string[]][])('says what the agent of %j can and can’t do', async (roles, lines) => {
+    stubApi(userWith(...roles), consentApi(hosted));
+    renderAt(consentUrl);
+    const items = within(await screen.findByRole('list')).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual(lines);
+    // A tick for what it can do, a cross for what it can't.
+    expect(items.map((item) => item.querySelector('svg')?.getAttribute('data-icon'))).toEqual(
+      lines.map((line) => (line.startsWith('It can') ? 'x' : 'check')),
+    );
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeTruthy();
     await expectNoSeriousAxeViolations();
   });
 
@@ -216,6 +253,10 @@ describe('the consent page', () => {
     renderAt(consentUrl);
     await screen.findByRole('heading', { name: "You can't connect an AI agent yet" });
     expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+    const text = screen.getByRole('main').textContent;
+    expect(text).toContain('An agent gets your access and no more.');
+    expect(text).toContain('Ask an administrator to give you the Viewer, Modeller or Admin role.');
+    expect(text).not.toContain('or higher');
     fireEvent.click(screen.getByRole('button', { name: 'Go back to agent.example.test' }));
     await screen.findByRole('heading', { name: 'Not connected' });
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
@@ -301,7 +342,7 @@ describe('Connected apps', () => {
     renderAt('/agents');
     await screen.findByRole('heading', { name: 'Connected apps', level: 1 });
     expect(screen.getByRole('main').textContent).toContain(
-      "These AI agents can read the models you can see in Viewing. Signing out of this browser doesn't disconnect them.",
+      "These AI agents can read the models. Signing out of this browser doesn't disconnect them.",
     );
     const address = screen.getByRole('textbox', { name: 'Address for your AI agent' });
     expect((address as HTMLInputElement).value).toBe(`${window.location.origin}/mcp`);
@@ -357,8 +398,40 @@ describe('Connected apps', () => {
     renderAt('/agents');
     await screen.findByRole('heading', { name: 'Connected apps', level: 1 });
     expect(screen.getByRole('main').textContent).toContain(
-      'read the models you can see in Viewing, and add and change elements and relationships as you.',
+      'These AI agents can read the models, and add and change elements and relationships as you.',
     );
+  });
+
+  it.each([
+    [['Viewer'], 'These AI agents can read the models.'],
+    [
+      ['Modeller'],
+      'These AI agents can read the models, and add and change elements and relationships as you.',
+    ],
+    [
+      ['Modeller', 'Viewer'],
+      'These AI agents can read the models, and add and change elements and relationships as you.',
+    ],
+    [['Admin'], "These AI agents can read the app's logs."],
+    [['Admin', 'Viewer'], "These AI agents can read the models and the app's logs."],
+    [
+      ['Admin', 'Modeller'],
+      "These AI agents can read the models and the app's logs, and add and change elements and relationships as you.",
+    ],
+    [
+      ['Admin', 'Modeller', 'Viewer'],
+      "These AI agents can read the models and the app's logs, and add and change elements and relationships as you.",
+    ],
+    [[], "These AI agents can't read anything while you have no role."],
+  ] as [Role[], string][])('says what the agents of %j can do', async (roles, sentence) => {
+    stubApi(userWith(...roles), appsApi(apps));
+    renderAt('/agents');
+    const heading = await screen.findByRole('heading', { name: 'Connected apps', level: 1 });
+    expect(heading.nextElementSibling?.textContent).toBe(
+      `${sentence} Signing out of this browser doesn't disconnect them. A connection ends when it is unused for 30 days or your access changes.`,
+    );
+    await screen.findByRole('list', { name: 'Your connected apps' });
+    await expectNoSeriousAxeViolations();
   });
 
   it('disconnects with no confirmation, announces it and moves focus on', async () => {
@@ -397,7 +470,9 @@ describe('Connected apps', () => {
 
   it.each([
     [viewer, 'add the address above', true],
-    [noRole, 'you need the Viewer role or higher', false],
+    [modeller, 'add the address above', true],
+    [admin, 'add the address above', true],
+    [noRole, 'To connect one, you need a role. Ask an administrator.', false],
   ] as [MeResponse, string, boolean][])('shows the empty state', async (me, text, address) => {
     stubApi(me, appsApi([]));
     renderAt('/agents');

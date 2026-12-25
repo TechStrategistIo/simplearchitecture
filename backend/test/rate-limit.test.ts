@@ -158,7 +158,7 @@ describe('uploads', () => {
   it(`allows ${uploadsPerMinute} per minute per user across the upload routes, then answers 429`, async () => {
     let time = 1_000_000;
     const target = (app = await buildTestApp({}, idpOptions(idp, { now: () => time })));
-    const admin = await signedIn(target, 'made-up-admin', ['Admin']);
+    const admin = await signedIn(target, 'made-up-admin', ['Admin', 'Modeller']);
     const other = await signedIn(target, 'made-up-modeller', ['Modeller']);
 
     // One budget for all of them: checks, saves and the logo.

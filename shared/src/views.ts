@@ -9,7 +9,7 @@ import type { ModelAuthor } from './models.js';
  * was left on (given by hand, or saved from an earlier automatic layout); a card without a
  * position is placed, and a line without a route is drawn, by the canvas when the view opens. A
  * view can be in one folder (one level of folders): a folder is only a name on its views, so there
- * are no empty folders. Viewer and higher list and open views; Modeller and higher create,
+ * are no empty folders. Viewers and Modellers list and open views; Modellers create,
  * rename, change, lay out, put in folders and delete them. Every view is visible to everyone who
  * can see the model.
  *

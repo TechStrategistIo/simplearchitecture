@@ -6,6 +6,7 @@ import {
   admin,
   apiError,
   currentLocation,
+  everyRole,
   expandRelationships,
   renderAt,
   stubApi,
@@ -244,7 +245,7 @@ describe('regressions', () => {
 
   // Model management is Admin-only, so a 403 must say Admin, not Modeller.
   it('a refused import names the Admin role', async () => {
-    stubApi(admin, modelApi([[bakerySummary, bakeryModel]]), ({ url, method }) =>
+    stubApi(everyRole, modelApi([[bakerySummary, bakeryModel]]), ({ url, method }) =>
       url === '/api/models/import/oef' && method === 'POST'
         ? apiError(403, 'You do not have access to this resource')
         : undefined,

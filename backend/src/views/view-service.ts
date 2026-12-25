@@ -62,7 +62,7 @@ import { unstorable } from '../storage/stored-model.js';
 /**
  * Views: a named, stored set of element and relationship ids of one model. The rules live here, so
  * the REST routes and a future MCP server behave the same. Input is `unknown` and checked here.
- * Who may call what (Viewer reads, Modeller changes) is the caller's check.
+ * Who may call what (Viewer and Modeller read, Modeller changes) is the caller's check.
  *
  * - A view only refers to the model by id and never changes it.
  * - Every element and relationship must be in the model, and a relationship may be in a view only

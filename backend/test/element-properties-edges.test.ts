@@ -27,6 +27,7 @@ import {
   withClaims,
 } from './helpers.js';
 import { createTestDb, pgliteDb, resetTestDb, testConnection, type TestDb } from './pglite.js';
+import { mcpViewer } from './mcp-helpers.js';
 
 // The edges of element properties: the list a change names in `for`, keys that are names of
 // object members or kept by the server, a type change with defined values, a deleted property a
@@ -194,7 +195,7 @@ describe('the list a change names in for', () => {
 
 describe('keys that name object members or are kept by the server', () => {
   it('refuses them on an element while they aren’t defined, and stores nothing', async () => {
-    const { target, cookie } = await signedInAs(['Admin']);
+    const { target, cookie } = await signedInAs(['Admin', 'Modeller']);
     const before = await store.get(modelId);
     for (const key of [
       'constructor',
@@ -244,13 +245,13 @@ describe('keys that name object members or are kept by the server', () => {
       toString: ref('pump'),
     });
     const mcp = new McpReadService(store, properties);
-    const panel = await mcp.element(modelId, 'panel');
+    const panel = await mcp.element(mcpViewer, modelId, 'panel');
     expect(panel.definedProperties).toEqual({
       Builder: 'Made-up works',
       toString: [{ id: 'pump', name: 'Pump' }],
     });
     // An element without them has none: no member of an object is read as a value.
-    const pump = await mcp.element(modelId, 'pump');
+    const pump = await mcp.element(mcpViewer, modelId, 'pump');
     expect(Object.keys(pump.definedProperties ?? {})).toEqual(['drives', 'zone']);
     const deleted = await properties.delete({ key: 'constructor', for: 'element' }, seeder);
     expect(deleted).toEqual({ key: 'constructor', values: 1, models: 1 });

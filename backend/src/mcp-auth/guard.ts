@@ -17,8 +17,8 @@ export const refusedTokensPerMinute = 300;
  * agent's Entra ID token when `agents` accepts them (see agent-service.ts). No token, or one that
  * is unknown, expired, revoked or for another address, or whose connection ended because the
  * user's access changed, or an agent disabled or deleted in Entra: 401 with the challenge that
- * points the client to the protected resource metadata (RFC 9728). A token whose roles don't open
- * Viewing, or an agent an Admin blocked: 403. The access can't be checked at the sign-in provider
+ * points the client to the protected resource metadata (RFC 9728). A token without a role, or
+ * an agent an Admin blocked: 403. The access can't be checked at the sign-in provider
  * (or Microsoft Graph) and the last check is too old: 503.
  */
 export function mcpTokenGuard(
@@ -94,13 +94,13 @@ export function mcpTokenGuard(
       return challenge(reply, 'invalid_token');
     }
     const auth = check.auth;
-    if (!spacesForRoles(auth.roles).includes('viewing')) {
+    if (spacesForRoles(auth.roles).length === 0) {
       request.log.info({ userId: auth.userId }, 'mcp access refused: no role');
       return reply.code(403).send({
         error: 'forbidden',
         error_description:
           auth.agentId === undefined
-            ? 'You need the Viewer role or higher.'
+            ? 'You need the Viewer, Modeller or Admin role.'
             : 'The agent needs the Viewer or Modeller app role on SimpleArchitecture.',
       });
     }

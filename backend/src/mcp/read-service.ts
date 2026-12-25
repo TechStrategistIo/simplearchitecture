@@ -34,7 +34,9 @@ import {
   type NodeType,
   type RelationProperty,
   type RelationshipPropertyDefinition,
+  spacesForRoles,
 } from '@simplearchitecture/shared';
+import type { McpAuth } from '../auth/access.js';
 import { NotFoundError } from '../editing/common.js';
 import {
   isModelId,
@@ -47,8 +49,8 @@ import { ViewService } from '../views/view-service.js';
 /**
  * What an AI agent may read through MCP: exactly what Viewing shows, in compact JSON. The tools
  * in mcp-server.ts are thin wrappers over these methods, which reuse the model store and the
- * shared graph and filter functions the web app uses. Who may call them (Viewer or higher) is the
- * caller's check.
+ * shared graph and filter functions the web app uses. Deny by default: every call checks
+ * that the user's roles open Viewing or Modelling.
  */
 
 export const searchPageSize = 50;
@@ -59,6 +61,18 @@ export const maxElementRelationships = 500;
 /** A tool call that can't be answered. The message is safe to show the agent. */
 export class ToolError extends Error {
   override name = 'ToolError';
+}
+
+export const noReadMessage = 'Reading the models needs the Viewer or Modeller role.';
+
+/** Whether the user's roles let them read the models (they open Viewing or Modelling). */
+export function canRead(auth: McpAuth): boolean {
+  const allowed = spacesForRoles(auth.roles);
+  return allowed.includes('viewing') || allowed.includes('modelling');
+}
+
+function requireRead(auth: McpAuth): void {
+  if (!canRead(auth)) throw new ToolError(noReadMessage);
 }
 
 const internalPrefix = 'simplearchitecture:';
@@ -251,7 +265,8 @@ export class McpReadService {
   ) {}
 
   /** Every model Viewing lists, newest first. Damaged models are left out, as there. */
-  async listModels() {
+  async listModels(auth: McpAuth) {
+    requireRead(auth);
     const models = await this.store.list();
     return {
       models: models.map((model) => ({
@@ -265,7 +280,8 @@ export class McpReadService {
   }
 
   /** Counts per element type and per relationship type, so an agent can plan its searches. */
-  async modelSummary(modelId: string) {
+  async modelSummary(auth: McpAuth, modelId: string) {
+    requireRead(auth);
     const graph = await this.#graph(modelId);
     const elementsByType = Object.fromEntries(nodeTypes.map((type) => [type, 0])) as Record<
       NodeType,
@@ -293,7 +309,8 @@ export class McpReadService {
    * Elements whose name contains the text and that match the type and the metadata filters (as
    * the element list and the catalog filter), by name, 50 a page.
    */
-  async searchElements(modelId: string, input: SearchInput) {
+  async searchElements(auth: McpAuth, modelId: string, input: SearchInput) {
+    requireRead(auth);
     const graph = await this.#graph(modelId);
     const offset = decodeCursor(input.cursor);
     const matches = findElements(graph, {
@@ -316,7 +333,8 @@ export class McpReadService {
    * One element in full: its properties, its container, what it contains, its relationships. The
    * element and each relationship carry their `version`, which the write tools take.
    */
-  async element(modelId: string, elementId: string) {
+  async element(auth: McpAuth, modelId: string, elementId: string) {
+    requireRead(auth);
     const model = await this.#editable(modelId);
     const graph = await this.#graph(modelId, model.document);
     const element = this.#element(graph, elementId);
@@ -365,7 +383,14 @@ export class McpReadService {
   }
 
   /** The elements within 1 to 3 relationship steps, like the canvas depth, with their lines. */
-  async neighbours(modelId: string, elementId: string, depth: number, types?: readonly EdgeType[]) {
+  async neighbours(
+    auth: McpAuth,
+    modelId: string,
+    elementId: string,
+    depth: number,
+    types?: readonly EdgeType[],
+  ) {
+    requireRead(auth);
     const graph = await this.#graph(modelId);
     this.#element(graph, elementId);
     const found = neighbourhood(graph, elementId, {
@@ -392,7 +417,8 @@ export class McpReadService {
   }
 
   /** The model's views, by name, as Viewing lists them: no contents, counts only. */
-  async listViews(modelId: string) {
+  async listViews(auth: McpAuth, modelId: string) {
+    requireRead(auth);
     await this.#document(modelId);
     const { views } = await this.#viewCall(() => this.views.listViews(modelId));
     return {
@@ -413,7 +439,8 @@ export class McpReadService {
    * that is no longer in the model (it was deleted while the view was read) is left out and
    * counted in `missing`. No layout: where the cards are is the canvas's business.
    */
-  async view(modelId: string, viewId: string) {
+  async view(auth: McpAuth, modelId: string, viewId: string) {
+    requireRead(auth);
     const graph = await this.#graph(modelId);
     const { view } = await this.#viewCall(() => this.views.getView(modelId, viewId));
     const relationshipsById = new Map<string, ModelRelationship>();

@@ -237,7 +237,7 @@ describe('relationship routes: editing', () => {
   });
 
   it('answers 422 with fields and duplicateOf, 404 with what is missing, 400, 413 and 415', async () => {
-    const { target, cookie } = await signedInAs(['Admin']);
+    const { target, cookie } = await signedInAs(['Modeller']);
     const base = `/api/models/${modelId}/relationships`;
     const invalid = await call(target, 'POST', base, {
       cookie,
@@ -446,7 +446,7 @@ describe('relationship routes: new ends', () => {
       },
       { id: 'oid-seed', name: 'Made-up Seeder' },
     );
-    const { target, cookie } = await signedInAs(['Admin']);
+    const { target, cookie } = await signedInAs(['Modeller']);
     const view = await call(target, 'POST', `/api/models/${crowded.id}/views`, {
       cookie,
       body: {

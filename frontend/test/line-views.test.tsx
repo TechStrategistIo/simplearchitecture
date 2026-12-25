@@ -17,7 +17,14 @@ import {
 } from '../src/viewing/explorer/canvas/view';
 import { readShownProperties, shownPropertiesSearch } from '../src/viewing/paths';
 import { bakeryId, bakeryModel, bakerySummary } from './fixtures';
-import { currentLocation, modeller, renderAt, stubApi, viewer, type Handler } from './helpers';
+import {
+  currentLocation,
+  modellerAndViewer,
+  renderAt,
+  stubApi,
+  viewer,
+  type Handler,
+} from './helpers';
 
 // Viewpoints by relationship metadata. Made-up data (the bakery fixture).
 
@@ -629,7 +636,7 @@ describe('the address', () => {
   });
 
   it('keeps the selection on the link into Modelling', async () => {
-    stubApi(modeller, api());
+    stubApi(modellerAndViewer, api());
     renderAt(at('&show=protocol'));
     await cardCount(6);
     const link = await screen.findByRole('link', { name: 'Open in Modelling' });

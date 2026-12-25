@@ -12,12 +12,14 @@ import { bakerySummary, pilotSummary } from './fixtures';
 import {
   apiError,
   currentLocation,
+  everyRole,
   expectNoSeriousAxeViolations,
-  admin,
   modeller,
+  modellerAndViewer,
   renderAt,
   requests,
   stubApi,
+  userWith,
   viewer,
   type Handler,
 } from './helpers';
@@ -178,8 +180,8 @@ async function openPicker() {
 describe('Models page: list', () => {
   it.each([
     ['Viewer', viewer],
-    ['Modeller', modeller],
-    ['Admin', admin],
+    ['Modeller', modellerAndViewer],
+    ['Admin', everyRole],
   ] as const)(
     'shows a %s a read-only list in Viewing, each model one click away',
     async (_name, me) => {
@@ -206,7 +208,7 @@ describe('Models page: list', () => {
   );
 
   it('shows no drop overlay in Viewing, even for an Admin', async () => {
-    stubApi(admin, modelsApi([bakerySummary]));
+    stubApi(everyRole, modelsApi([bakerySummary]));
     renderAt('/viewing');
     await screen.findByRole('link', { name: 'Bakery landscape' });
 
@@ -220,7 +222,7 @@ describe('Models page: list', () => {
   });
 
   it('shows an Admin the list with import and delete controls in Admin → Models', async () => {
-    stubApi(admin, modelsApi([bakerySummary, pilotSummary]));
+    stubApi(everyRole, modelsApi([bakerySummary, pilotSummary]));
     renderAt('/admin');
 
     expect(await screen.findByRole('link', { name: 'Payments pilot' })).toBeTruthy();
@@ -263,7 +265,7 @@ describe('Models page: list', () => {
   });
 
   it('offers an Admin a large drop zone when there are no models', async () => {
-    stubApi(admin, modelsApi([]));
+    stubApi(everyRole, modelsApi([]));
     renderAt('/admin/models');
 
     expect(await screen.findByRole('button', { name: /Import your first model/ })).toBeTruthy();
@@ -271,7 +273,7 @@ describe('Models page: list', () => {
   });
 
   it('tells everyone in Viewing there are no models yet', async () => {
-    stubApi(admin, modelsApi([]));
+    stubApi(everyRole, modelsApi([]));
     renderAt('/viewing');
 
     expect(
@@ -368,7 +370,7 @@ describe('Models page: import', () => {
       'Drop one file at a time.',
     ],
   ])('refuses %s before uploading', async (_name, act, message) => {
-    const fetchMock = stubApi(admin, modelsApi([bakerySummary]));
+    const fetchMock = stubApi(everyRole, modelsApi([bakerySummary]));
     renderAt('/admin/models');
     await screen.findByRole('link', { name: 'Bakery landscape' });
 
@@ -388,7 +390,7 @@ describe('Models page: import', () => {
       finish = resolve;
     });
     const fetchMock = stubApi(
-      admin,
+      everyRole,
       modelsApi(models),
       importApi(() => answer),
     );
@@ -495,7 +497,7 @@ describe('Models page: import', () => {
 
   it('imports a file dropped anywhere on the page', async () => {
     stubApi(
-      admin,
+      everyRole,
       modelsApi([bakerySummary]),
       importApi(() => Response.json(imported, { status: 201 })),
     );
@@ -515,7 +517,7 @@ describe('Models page: import', () => {
 
   it('says nothing was saved and lists the errors on a 422', async () => {
     stubApi(
-      admin,
+      everyRole,
       modelsApi([bakerySummary]),
       importApi(() => Response.json(rejected, { status: 422 })),
     );
@@ -545,7 +547,7 @@ describe('Models page: import', () => {
 
   it('says the file or model is too large on a 413', async () => {
     stubApi(
-      admin,
+      everyRole,
       modelsApi([bakerySummary]),
       importApi(() => apiError(413, 'The model has more than 20000 nodes.')),
     );
@@ -570,7 +572,7 @@ describe('Models page: import', () => {
     [0, "The import didn't finish. Try again in a moment."],
   ])('shows its own message for status %i', async (status, heading) => {
     stubApi(
-      admin,
+      everyRole,
       modelsApi([bakerySummary]),
       importApi(() =>
         status === 0
@@ -596,7 +598,7 @@ describe('Models page: import', () => {
 
   it('has no serious accessibility issues with an import result open', async () => {
     stubApi(
-      admin,
+      everyRole,
       modelsApi([bakerySummary]),
       importApi(() => Response.json(imported, { status: 201 })),
     );
@@ -618,7 +620,7 @@ describe('Models page: import of a JGF file', () => {
 
   it('sends a .json file to the JGF route and shows the result, without an OEF report', async () => {
     const fetchMock = stubApi(
-      admin,
+      everyRole,
       modelsApi([bakerySummary]),
       jgfApi(() =>
         Response.json(
@@ -646,7 +648,7 @@ describe('Models page: import of a JGF file', () => {
 
   it('shows the errors of a refused model, with nothing saved', async () => {
     stubApi(
-      admin,
+      everyRole,
       modelsApi([bakerySummary]),
       jgfApi(() =>
         Response.json(
@@ -677,7 +679,7 @@ describe('Models page: import of a JGF file', () => {
 
   it('says a file that does not parse is not a valid JGF file', async () => {
     stubApi(
-      admin,
+      everyRole,
       modelsApi([bakerySummary]),
       jgfApi(() => apiError(400, 'The file is not valid JSON.')),
     );
@@ -703,7 +705,7 @@ describe('Models page: delete', () => {
       finish = resolve;
     });
     const fetchMock = stubApi(
-      admin,
+      everyRole,
       modelsApi([bakerySummary, pilotSummary]),
       deleteApi(() => answer),
     );
@@ -759,7 +761,7 @@ describe('Models page: delete', () => {
 
   it('removes the row when the model was already deleted', async () => {
     stubApi(
-      admin,
+      everyRole,
       modelsApi([bakerySummary, pilotSummary]),
       deleteApi(() => apiError(404, 'Model not found')),
     );
@@ -775,7 +777,7 @@ describe('Models page: delete', () => {
 
   it('shows other errors in the dialog and lets the user try again', async () => {
     stubApi(
-      admin,
+      everyRole,
       modelsApi([bakerySummary]),
       deleteApi(() => apiError(409, "The model file couldn't be removed.")),
     );
@@ -792,7 +794,7 @@ describe('Models page: delete', () => {
   });
 
   it('has no serious accessibility issues with the delete dialog open', async () => {
-    stubApi(admin, modelsApi([bakerySummary, pilotSummary]));
+    stubApi(everyRole, modelsApi([bakerySummary, pilotSummary]));
     renderAt('/admin/models');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Bakery landscape' }));
     await screen.findByRole('dialog');
@@ -834,7 +836,7 @@ describe('exporting a model from Admin → Models', () => {
 
   it('saves the JGF file the API sends, named after the model, and says so', async () => {
     const saved = catchDownloads();
-    const fetchMock = stubApi(admin, (request) =>
+    const fetchMock = stubApi(everyRole, (request) =>
       request.url === modelUrl && request.method === 'GET'
         ? Response.json(document_)
         : modelsApi([bakerySummary])(request),
@@ -857,7 +859,7 @@ describe('exporting a model from Admin → Models', () => {
 
   it('sends one request for repeated clicks, and keeps the button focusable meanwhile', async () => {
     catchDownloads();
-    const fetchMock = stubApi(admin, (request) =>
+    const fetchMock = stubApi(everyRole, (request) =>
       request.url === modelUrl
         ? new Promise<Response>(() => undefined)
         : modelsApi([bakerySummary])(request),
@@ -876,7 +878,7 @@ describe('exporting a model from Admin → Models', () => {
 
   it('says so when the export fails, saves nothing, and allows another try', async () => {
     const saved = catchDownloads();
-    stubApi(admin, (request) =>
+    stubApi(everyRole, (request) =>
       request.url === modelUrl
         ? apiError(404, 'Model not found')
         : modelsApi([bakerySummary])(request),
@@ -896,9 +898,9 @@ describe('exporting a model from Admin → Models', () => {
 
   it.each([
     ['Viewing', viewer, '/viewing'],
-    ['Viewing as an Admin', admin, '/viewing'],
+    ['Viewing as an Admin', userWith('Admin', 'Viewer'), '/viewing'],
     ['Modelling', modeller, '/modelling'],
-    ['Modelling as an Admin', admin, '/modelling'],
+    ['Modelling as an Admin', userWith('Admin', 'Modeller'), '/modelling'],
   ])('offers no Export on %s', async (_name, me, path) => {
     stubApi(me, modelsApi([bakerySummary]));
     renderAt(path);

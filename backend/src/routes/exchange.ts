@@ -71,7 +71,7 @@ export function convertOefBody(
 
 /**
  * Model exchange: JGF import (validate only) and export, and ArchiMate OEF import.
- * Nothing is stored yet. Modelling space only (Modeller and Admin).
+ * Nothing is stored yet. Modelling space only (Modeller).
  */
 export function exchangeRoutes(
   mapping: OefMapping,

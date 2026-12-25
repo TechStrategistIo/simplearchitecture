@@ -402,6 +402,10 @@ export function SsoCard({
               />
             ))}
           </div>
+          <p className="hint">
+            Each role opens its own space only. Someone who needs several spaces needs several roles
+            at the provider.
+          </p>
         </fieldset>
 
         {on && !fixed && (

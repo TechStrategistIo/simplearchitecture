@@ -11,7 +11,7 @@ import type { Session } from './sessions.js';
  * Who may call a route. Every route must declare one (deny by default):
  * - 'public': anyone, signed in or not (health, the /auth endpoints)
  * - 'authenticated': any signed-in user, whatever their roles
- * - { space }: signed-in users whose roles open that space
+ * - { space }: signed-in users whose roles open that space, or any one of several
  * - 'oauth': the OAuth endpoints for AI agents (see mcp-auth/). Agents call them without a
  *   browser, so there is no Origin to check; an Origin that is sent must be the app's own. The
  *   session is loaded when there is one (the browser's sign-in on the authorize page), never
@@ -20,7 +20,8 @@ import type { Session } from './sessions.js';
  *   tokens, or an autonomous agent's Entra ID token (see mcp-auth/agent-service.ts). Never the
  *   session cookie; an Origin that is sent must be the app's own.
  */
-export type Access = 'public' | 'authenticated' | { space: Space } | 'oauth' | 'mcp';
+export type Access =
+  'public' | 'authenticated' | { space: Space | readonly Space[] } | 'oauth' | 'mcp';
 
 /**
  * Who an MCP request is for, from its access token: the user and roles of their sign-in, or an
@@ -78,9 +79,8 @@ export function requireAccess(access: Exclude<Access, 'oauth' | 'mcp'>): onReque
     const session = request.session;
     if (!session) return refuse(reply, 401, 'Sign in required');
     if (access === 'authenticated') return;
-    if (typeof access === 'object' && spacesForRoles(session.user.roles).includes(access.space)) {
-      return;
-    }
+    const allowed = spacesForRoles(session.user.roles);
+    if ([access.space].flat().some((space) => allowed.includes(space))) return;
     return refuse(reply, 403, 'You do not have access to this resource');
   };
 }

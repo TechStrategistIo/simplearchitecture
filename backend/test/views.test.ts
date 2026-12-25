@@ -351,8 +351,8 @@ describe('a Modeller', () => {
 });
 
 describe('layouts', () => {
-  it('a Modeller or an Admin saves where the cards are, logged without positions', async () => {
-    for (const roles of [['Modeller'], ['Admin']]) {
+  it('a Modeller, also an Admin, saves where the cards are, logged without positions', async () => {
+    for (const roles of [['Modeller'], ['Admin', 'Modeller']]) {
       const { target, cookie } = await signedInAs(roles);
       const logs = captureLogs(target);
       const view = await created(target, cookie);
@@ -559,8 +559,8 @@ describe('folders', () => {
         .views.map((view) => [view.name, view.folder]),
     );
 
-  it('a Modeller or an Admin saves into a folder, moves, takes out and renames, logged by id only', async () => {
-    for (const roles of [['Modeller'], ['Admin']]) {
+  it('a Modeller, also an Admin, saves into a folder, moves, takes out and renames, logged by id only', async () => {
+    for (const roles of [['Modeller'], ['Admin', 'Modeller']]) {
       const { target, cookie } = await signedInAs(roles);
       const logs = captureLogs(target);
       const res = await call(target, 'POST', views(), {
@@ -769,9 +769,9 @@ describe('the views an element is used in', () => {
   const usedIn = (elementId: string, model = modelId) =>
     `/api/models/${model}/elements/${encodeURIComponent(elementId)}/views`;
 
-  it.each([['Viewer'], ['Modeller'], ['Admin']])(
-    'a %s gets the views holding the element, by name',
-    async (role) => {
+  it.each([[['Viewer']], [['Modeller']], [['Admin', 'Viewer']]])(
+    'roles %j get the views holding the element, by name',
+    async (roles) => {
       const modeller = await signedInAs(['Modeller']);
       await created(modeller.target, modeller.cookie);
       for (const [name, elementIds] of [
@@ -785,7 +785,7 @@ describe('the views an element is used in', () => {
         expect(res.statusCode).toBe(201);
       }
       await app?.close();
-      const { target, cookie } = await signedInAs([role]);
+      const { target, cookie } = await signedInAs(roles);
       const names = async (elementId: string) => {
         const res = await call(target, 'GET', usedIn(elementId), { cookie });
         expect(res.statusCode).toBe(200);

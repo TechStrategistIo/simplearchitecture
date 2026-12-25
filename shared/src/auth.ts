@@ -9,16 +9,16 @@ export const spaces = ['viewing', 'modelling', 'admin'] as const;
 export type Space = (typeof spaces)[number];
 
 /**
- * Roles are cumulative: Admin reaches every space, Modeller reaches Modelling and Viewing,
- * Viewer reaches Viewing. Several roles give the union. No role gives no access.
+ * Each role opens its own space only: Viewer opens Viewing, Modeller opens Modelling and Admin
+ * opens Admin. Several roles give the union. No role gives no access.
  */
-const spacesByRole: Record<Role, readonly Space[]> = {
-  Admin: ['viewing', 'modelling', 'admin'],
-  Modeller: ['viewing', 'modelling'],
-  Viewer: ['viewing'],
+const spaceByRole: Record<Role, Space> = {
+  Admin: 'admin',
+  Modeller: 'modelling',
+  Viewer: 'viewing',
 };
 
-/** The lowest role that opens each space. */
+/** The role that opens each space. */
 export const requiredRoleForSpace: Record<Space, Role> = {
   viewing: 'Viewer',
   modelling: 'Modeller',
@@ -31,11 +31,11 @@ export function isRole(value: unknown): value is Role {
 
 /** Spaces the given roles may use, in navigation order. Unknown roles are ignored. */
 export function spacesForRoles(userRoles: readonly string[]): Space[] {
-  const allowed = new Set(userRoles.filter(isRole).flatMap((role) => spacesByRole[role]));
+  const allowed = new Set(userRoles.filter(isRole).map((role) => spaceByRole[role]));
   return spaces.filter((space) => allowed.has(space));
 }
 
-/** The user's known roles, highest first, for display. Empty when the user has no known role. */
+/** The user's known roles, in the order of `roles`, for display. Empty when the user has no known role. */
 export function knownRoles(userRoles: readonly string[]): Role[] {
   return roles.filter((role) => userRoles.includes(role));
 }

@@ -405,7 +405,7 @@ describe('GET /api/me', () => {
       name: 'Alex Morgan',
       email: 'alex@example.com',
       roles: ['Modeller'],
-      spaces: ['viewing', 'modelling'],
+      spaces: ['modelling'],
       signIn: 'oidc',
     });
   });
@@ -562,20 +562,28 @@ describe('access per space', () => {
     expect(res.json<ApiError>().error).toBe('Unauthorized');
   });
 
-  // Roles are cumulative; several roles give the union; no or unknown roles give nothing.
+  // Each role opens its own space only; several roles give the union; no or unknown roles give nothing.
   it.each([
     [[], []],
     [['Superuser'], []],
     [['admin', 'VIEWER'], []], // role names are case-sensitive
     [['Viewer'], ['viewing']],
-    [['Modeller'], ['viewing', 'modelling']],
-    [['Admin'], ['viewing', 'modelling', 'admin']],
+    [['Modeller'], ['modelling']],
+    [['Admin'], ['admin']],
     [
       ['Viewer', 'Modeller'],
       ['viewing', 'modelling'],
     ],
     [
       ['Viewer', 'Admin'],
+      ['viewing', 'admin'],
+    ],
+    [
+      ['Modeller', 'Admin'],
+      ['modelling', 'admin'],
+    ],
+    [
+      ['Viewer', 'Modeller', 'Admin'],
       ['viewing', 'modelling', 'admin'],
     ],
   ])('roles %j reach exactly %j', async (roles, allowed) => {
@@ -613,7 +621,7 @@ describe('access per space', () => {
 
     const me = (await get(target, '/api/me', sessionCookie)).json<MeResponse>();
     expect(me.roles).toEqual(['Modeller']);
-    expect(me.spaces).toEqual(['viewing', 'modelling']);
+    expect(me.spaces).toEqual(['modelling']);
     expect((await get(target, '/api/admin/ping', sessionCookie)).statusCode).toBe(403);
   });
 

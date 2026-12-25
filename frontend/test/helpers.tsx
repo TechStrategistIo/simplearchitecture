@@ -1,4 +1,4 @@
-import type { MeResponse } from '@simplearchitecture/shared';
+import { knownRoles, spacesForRoles, type MeResponse, type Role } from '@simplearchitecture/shared';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { StrictMode } from 'react';
@@ -6,20 +6,23 @@ import { MemoryRouter, useLocation } from 'react-router';
 import { expect, vi } from 'vitest';
 import { App } from '../src/App';
 
-export const admin: MeResponse = {
-  name: 'Alex Morgan',
-  email: 'alex@example.com',
-  roles: ['Admin'],
-  spaces: ['viewing', 'modelling', 'admin'],
-  signIn: 'oidc',
-};
-export const modeller: MeResponse = {
-  ...admin,
-  roles: ['Modeller'],
-  spaces: ['viewing', 'modelling'],
-};
-export const viewer: MeResponse = { ...admin, roles: ['Viewer'], spaces: ['viewing'] };
-export const noRole: MeResponse = { ...admin, roles: [], spaces: [] };
+/** A made-up user with these roles, and the spaces the server says they open. */
+export function userWith(...roles: Role[]): MeResponse {
+  return {
+    name: 'Alex Morgan',
+    email: 'alex@example.com',
+    roles: knownRoles(roles),
+    spaces: spacesForRoles(roles),
+    signIn: 'oidc',
+  };
+}
+
+export const admin = userWith('Admin');
+export const modeller = userWith('Modeller');
+export const viewer = userWith('Viewer');
+export const modellerAndViewer = userWith('Modeller', 'Viewer');
+export const everyRole = userWith('Admin', 'Modeller', 'Viewer');
+export const noRole = userWith();
 
 /** One stubbed API route: answers matching requests. */
 export type Handler = (request: {

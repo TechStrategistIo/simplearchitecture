@@ -5,6 +5,7 @@ import { validateImported } from '../src/jgf/older-types.js';
 import { McpReadService } from '../src/mcp/read-service.js';
 import { PostgresModelStore } from '../src/storage/postgres-model-store.js';
 import { createTestDb, resetTestDb, type TestDb } from './pglite.js';
+import { mcpViewer } from './mcp-helpers.js';
 
 // The relationship form's saves, as the browser sends them, give the same data between the same two
 // elements; an older file imports with the lists named by direction; the MCP tools read them so.
@@ -228,14 +229,14 @@ describe('an older file', () => {
     const { document } = validateImported(older);
     const { store, modelId } = await setup(document as JgfDocument);
     const read = new McpReadService(store);
-    const near = await read.neighbours(modelId, 'billing', 1);
+    const near = await read.neighbours(mcpViewer, modelId, 'billing', 1);
     const e3 = near.relationships.find((relationship) => relationship.id === 'e3');
     expect(e3).toMatchObject({
       sourceToTargetData: ['Entries'],
       targetToSourceData: ['Totals'],
       displayLabel: 'Entries / Totals {Request Data}',
     });
-    const element = await read.element(modelId, 'ledger');
+    const element = await read.element(mcpViewer, modelId, 'ledger');
     for (const relationship of element.relationships) {
       expect(Object.keys(relationship)).not.toContain('requestData');
       expect(Object.keys(relationship)).not.toContain('responseData');

@@ -10,7 +10,7 @@ import {
   apiError,
   currentLocation,
   expandRelationships,
-  modeller,
+  modellerAndViewer,
   renderAt,
   stubApi,
   type Handler,
@@ -184,7 +184,7 @@ const saidStatus = () =>
 
 async function openForm(path: string, options: Parameters<typeof api>[0] = {}) {
   const server = api(options);
-  const fetchMock = stubApi(modeller, server.handler);
+  const fetchMock = stubApi(modellerAndViewer, server.handler);
   renderAt(path);
   const form = await screen.findByRole('form', { name: /^Edit / });
   await settle();

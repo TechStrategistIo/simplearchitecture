@@ -30,6 +30,7 @@ import {
   withClaims,
 } from './helpers.js';
 import { createTestDb, resetTestDb, testConnection, type TestDb } from './pglite.js';
+import { mcpViewer } from './mcp-helpers.js';
 
 const user = { oid: '9f0c4f8e-0000-4000-8000-00000000f1f1', name: 'Made-up Property Admin' };
 const silent = { info: () => undefined, warn: () => undefined, error: () => undefined };
@@ -397,8 +398,8 @@ describe('key locking, kind and option changes', () => {
 
 describe('relationships take defined keys only', () => {
   it('refuses a new custom key at create and at update, for a Modeller and an Admin', async () => {
-    for (const role of ['Modeller', 'Admin']) {
-      const { target, cookie } = await signedInAs([role]);
+    for (const roles of [['Modeller'], ['Admin', 'Modeller']]) {
+      const { target, cookie } = await signedInAs(roles);
       const created = await call(target, 'POST', `/api/models/${modelId}/relationships`, cookie, {
         source: 'clerk',
         target: 'ledger',
@@ -695,7 +696,7 @@ describe('deleting a property', () => {
   });
 
   it('gives a relationship form opened before the delete the usual conflict', async () => {
-    const { target, cookie } = await signedInAs(['Admin']);
+    const { target, cookie } = await signedInAs(['Admin', 'Modeller']);
     await call(target, 'DELETE', keyQuery('region'), cookie);
     const stale = await call(target, 'PATCH', relationshipUrl('p1'), cookie, {
       version: 1,
@@ -728,7 +729,7 @@ describe('the MCP tools', () => {
       seeder,
     );
     const mcp = new McpReadService(store, properties);
-    const scanner = await mcp.element(modelId, 'scanner');
+    const scanner = await mcp.element(mcpViewer, modelId, 'scanner');
     const byId = new Map(
       scanner.relationships.map((relationship) => [relationship.id, relationship]),
     );
@@ -743,7 +744,7 @@ describe('the MCP tools', () => {
     });
     // A Contains keeps such a value as custom metadata, not as a defined property.
     expect(byId.get('p3')).not.toHaveProperty('definedProperties');
-    const near = await mcp.neighbours(modelId, 'clerk', 1);
+    const near = await mcp.neighbours(mcpViewer, modelId, 'clerk', 1);
     expect(near.relationships[0]).toMatchObject({
       definedProperties: { 'Sorting region': 'North' },
     });

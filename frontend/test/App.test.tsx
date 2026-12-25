@@ -1,4 +1,4 @@
-import type { MeResponse, ModelSummary } from '@simplearchitecture/shared';
+import type { ModelSummary } from '@simplearchitecture/shared';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { bakeryModel, bakerySummary, pilotSummary } from './fixtures';
@@ -6,17 +6,18 @@ import {
   admin,
   apiError,
   currentLocation,
+  everyRole,
   expectNoSeriousAxeViolations,
   modeller,
+  modellerAndViewer,
   noRole,
   renderAt,
   requests,
   stubApi,
+  userWith,
   viewer,
   type Handler,
 } from './helpers';
-
-const modellerAndViewer: MeResponse = { ...modeller, roles: ['Modeller', 'Viewer'] };
 
 function modelsApi(models: ModelSummary[] = [bakerySummary, pilotSummary]): Handler {
   return ({ url, method }) => {
@@ -89,7 +90,7 @@ describe('signed out', () => {
   });
 
   it('shows the sign-in page with a note when the session ends during use', async () => {
-    stubApi(admin, ({ url }) =>
+    stubApi(viewer, ({ url }) =>
       url === '/api/models' ? apiError(401, 'Unauthorized') : undefined,
     );
     renderAt('/viewing');
@@ -103,7 +104,7 @@ describe('signed out', () => {
 
 describe('header', () => {
   it('redirects / to the first allowed space (the Models page for Viewing)', async () => {
-    stubApi(admin, modelsApi());
+    stubApi(everyRole, modelsApi());
     renderAt('/');
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Models' })).toBeTruthy();
@@ -111,9 +112,13 @@ describe('header', () => {
   });
 
   it.each([
-    ['Admin', admin, ['Viewing', 'Modelling', 'Admin']],
-    ['Modeller', modeller, ['Viewing', 'Modelling']],
+    ['Admin', admin, ['Admin']],
+    ['Modeller', modeller, ['Modelling']],
     ['Viewer', viewer, ['Viewing']],
+    ['Modeller and Viewer', modellerAndViewer, ['Viewing', 'Modelling']],
+    ['Admin and Viewer', userWith('Admin', 'Viewer'), ['Viewing', 'Admin']],
+    ['Admin and Modeller', userWith('Admin', 'Modeller'), ['Modelling', 'Admin']],
+    ['every role', everyRole, ['Viewing', 'Modelling', 'Admin']],
     ['no role', noRole, []],
   ] as const)('shows only the allowed space links for %s', async (_name, me, visible) => {
     stubApi(me, modelsApi());
@@ -128,7 +133,7 @@ describe('header', () => {
   });
 
   it('marks the current space in the navigation', async () => {
-    stubApi(admin);
+    stubApi(everyRole);
     renderAt('/modelling');
 
     const nav = await screen.findByRole('navigation', { name: 'Spaces' });
@@ -146,7 +151,7 @@ describe('header', () => {
     [['Viewer', 'Modeller'], 'Modeller · Viewer'],
     [['Viewer'], 'Viewer'],
   ] as const)('shows all of the roles %j as "%s" on the user button', async (roles, label) => {
-    stubApi({ ...admin, roles: [...roles] }, modelsApi());
+    stubApi(userWith(...roles), modelsApi());
     renderAt('/viewing');
 
     // Named by its visible text (WCAG 2.5.3), then what it opens.
@@ -209,7 +214,7 @@ describe('header', () => {
   });
 
   it('closes a popover on a click outside', async () => {
-    stubApi(admin, modelsApi());
+    stubApi(everyRole, modelsApi());
     renderAt('/viewing');
     await openUserMenu();
     // The page loads apart from the header, so it may come after the menu's button.
@@ -355,7 +360,7 @@ describe('pages', () => {
   });
 
   it('has a skip link first that moves focus to the page', async () => {
-    stubApi(admin, modelsApi());
+    stubApi(everyRole, modelsApi());
     renderAt('/viewing');
 
     await screen.findByRole('heading', { level: 1, name: 'Models' });
@@ -368,7 +373,7 @@ describe('pages', () => {
   });
 
   it('has no serious accessibility issues in the shell with the user menu open', async () => {
-    stubApi(admin, modelsApi());
+    stubApi(everyRole, modelsApi());
     renderAt('/viewing');
     await screen.findByRole('link', { name: 'Bakery landscape' });
     await openUserMenu();
@@ -379,14 +384,17 @@ describe('pages', () => {
 
 describe('No access page', () => {
   it.each([
-    ['admin', 'Admin', viewer, 'Viewer'],
-    ['admin', 'Admin', modeller, 'Modeller'],
-    ['modelling', 'Modelling', viewer, 'Viewer'],
+    ['admin', 'Admin', viewer, 'Viewer', 'Viewing'],
+    ['admin', 'Admin', modeller, 'Modeller', 'Modelling'],
+    ['modelling', 'Modelling', viewer, 'Viewer', 'Viewing'],
+    ['viewing', 'Viewing', modeller, 'Modeller', 'Modelling'],
+    ['viewing', 'Viewing', admin, 'Admin', 'Admin'],
+    ['modelling', 'Modelling', admin, 'Admin', 'Admin'],
     // Several roles are all shown, the same way as in the shell.
-    ['admin', 'Admin', modellerAndViewer, 'Modeller · Viewer'],
+    ['admin', 'Admin', modellerAndViewer, 'Modeller · Viewer', 'Viewing'],
   ] as const)(
     'replaces /%s for a user without access and requests nothing for that space',
-    async (path, label, me, role) => {
+    async (path, label, me, role, first) => {
       const fetchMock = stubApi(me);
       renderAt(`/${path}`);
 
@@ -396,9 +404,10 @@ describe('No access page', () => {
       const page = screen.getByRole('heading', { level: 1 }).closest('section');
       expect(page?.textContent).toContain(`You're signed in as Alex Morgan (${role})`);
       expect(page?.textContent).toContain('Ask an administrator');
+      expect(page?.textContent).not.toContain('or higher');
       expect(screen.queryByRole('heading', { level: 1, name: label })).toBeNull();
-      expect(screen.getByRole('link', { name: 'Go to Viewing' }).getAttribute('href')).toBe(
-        '/viewing',
+      expect(screen.getByRole('link', { name: `Go to ${first}` }).getAttribute('href')).toBe(
+        `/${first.toLowerCase()}`,
       );
       // No request for the forbidden space's data: only who-am-I.
       expect(requests(fetchMock)).toEqual(['GET /api/me']);

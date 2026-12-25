@@ -5,7 +5,7 @@ import { act, createEvent, fireEvent, screen, waitFor, within } from '@testing-l
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nearestLineAt } from '../src/viewing/explorer/canvas/ExplorerCanvas';
 import type * as Labels from '../src/viewing/explorer/canvas/labels';
-import { admin, renderAt, stubApi, viewer } from './helpers';
+import { modeller, renderAt, stubApi, viewer } from './helpers';
 import { settle } from './settle';
 
 // One click on a line or its label opens the relationship. Made-up data only.
@@ -63,7 +63,7 @@ const summary: ModelSummary = {
 };
 
 function open(space: 'viewing' | 'modelling') {
-  stubApi(space === 'viewing' ? viewer : admin, ({ url, method }) => {
+  stubApi(space === 'viewing' ? viewer : modeller, ({ url, method }) => {
     if (method !== 'GET') return undefined;
     if (url === '/api/models') return Response.json({ models: [summary] });
     if (url === `/api/models/${modelId}`) return Response.json(model);

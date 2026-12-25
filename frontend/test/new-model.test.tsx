@@ -3,9 +3,9 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest';
 import { bakerySummary } from './fixtures';
 import {
-  admin,
   apiError,
   currentLocation,
+  everyRole,
   expectNoSeriousAxeViolations,
   modeller,
   renderAt,
@@ -46,7 +46,7 @@ const dialog = () => screen.getByRole('dialog', { name: 'New model' });
 const nameField = () => within(dialog()).getByRole('textbox', { name: /^Name/ });
 
 async function openDialog(handler: Handler = api()) {
-  const fetchMock = stubApi(admin, handler);
+  const fetchMock = stubApi(everyRole, handler);
   renderAt('/admin/models');
   await screen.findByRole('link', { name: 'Bakery landscape' });
   fireEvent.click(newModelButton());

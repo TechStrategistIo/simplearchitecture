@@ -69,6 +69,14 @@ function renderSignedOut(onSignedIn: () => void) {
   );
 }
 
+/** The roles ticked in the user dialog. */
+function ticked(dialog: HTMLElement): (string | null)[] {
+  return within(within(dialog).getByRole('group', { name: /^Roles/ }))
+    .getAllByRole<HTMLInputElement>('checkbox')
+    .filter((box) => box.checked)
+    .map((box) => box.getAttribute('aria-label'));
+}
+
 describe('signing in with local users', () => {
   it('shows an email address and password form instead of the Sign in link', async () => {
     stubApi(signedOut, localMethod);
@@ -262,11 +270,17 @@ describe('Admin → Users & SSO: local users', () => {
     fireEvent.change(within(dialog).getByLabelText(/^Email address/), {
       target: { value: 'made-up.viewer@example.com' },
     });
-    // Viewer to start with; at least one role stays chosen.
+    // Viewer alone to start with; at least one role stays chosen.
     const rolesGroup = within(dialog).getByRole('group', { name: /^Roles/ });
+    expect(ticked(dialog)).toEqual(['Viewer']);
+    expect(rolesGroup.textContent).toContain(
+      'Each role opens its own space only. Tick several to give access to more than one.',
+    );
+    expect(rolesGroup.textContent).toContain('Opens Admin: manages models, users and settings');
     const viewer = within(rolesGroup).getByRole<HTMLInputElement>('checkbox', { name: 'Viewer' });
     expect(viewer.checked).toBe(true);
     fireEvent.click(viewer);
+    expect(ticked(dialog)).toEqual([]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add user' }));
     expect((await within(dialog).findByRole('alert')).textContent).toBe(
       'Choose at least one role.',
@@ -302,6 +316,43 @@ describe('Admin → Users & SSO: local users', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
     expect(document.body.innerHTML).not.toContain('made-up-random-one');
+  });
+
+  it.each([
+    ['Made-up Admin', ['Admin', 'Viewer']],
+    ['Made-up Viewer', ['Viewer']],
+  ])('opens %s with exactly the stored roles ticked', async (name, stored) => {
+    stubApi(localAdmin, usersApi());
+    renderAt('/admin/users');
+    fireEvent.click(await screen.findByRole('button', { name: `Edit ${name}` }));
+    expect(ticked(await screen.findByRole('dialog'))).toEqual(stored);
+  });
+
+  it('opens an Admin-only and a Modeller-only user without Viewer ticked', async () => {
+    const [first, second] = madeUpUsers;
+    stubApi(localAdmin, ({ url }) => {
+      if (url === '/api/sso') return Response.json(ssoOff);
+      if (url !== '/api/users') return undefined;
+      return Response.json({
+        users: [
+          { ...first, roles: ['Admin'] },
+          { ...second, roles: ['Modeller'] },
+        ],
+      });
+    });
+    renderAt('/admin/users');
+    for (const [name, role] of [
+      ['Made-up Admin', 'Admin'],
+      ['Made-up Viewer', 'Modeller'],
+    ] as const) {
+      fireEvent.click(await screen.findByRole('button', { name: `Edit ${name}` }));
+      const dialog = await screen.findByRole('dialog');
+      expect(ticked(dialog)).toEqual([role]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+    }
   });
 
   it('can disable a user from before email sign-in without giving an address', async () => {

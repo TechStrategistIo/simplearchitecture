@@ -7,7 +7,7 @@ For hosts on Microsoft Azure: one worked example of hosting SimpleArchitecture. 
 Use an app registration in your Entra ID tenant as the sign-in provider.
 
 1. Register an application, single tenant. Under **Authentication → Web**, add the redirect URI `https://<APP_DOMAIN>/auth/callback`.
-2. Under **App roles**, create three roles, for example `Admin`, `Modeller` and `Viewer`, and assign them to people or groups in **Enterprise applications**.
+2. Under **App roles**, create three roles, for example `Admin`, `Modeller` and `Viewer`, and assign them to people or groups in **Enterprise applications**. Each role opens its own space only, so assign several to someone who needs several spaces, such as an Admin who also reads and changes models.
 3. Under **Certificates & secrets**, create a client secret, unless you use a federated credential (below).
 
 The settings are then:

@@ -26,6 +26,7 @@ import {
   type SortKey,
 } from './models/ModelTable';
 import { checkImportFiles } from './models/words';
+import { openSpace } from './paths';
 
 /** How long a newly imported or created row stays highlighted. */
 const newRowMillis = 3000;
@@ -43,7 +44,7 @@ interface DeleteTarget {
 
 interface ModelsPageProps {
   /**
-   * 'view' (Viewing home): a read-only list for everyone, each model one click from the explorer.
+   * 'view' (Viewing home): a read-only list, each model one click from the explorer.
    * 'manage' (Admin → Models): also create empty models, import OEF and JGF files (picker or
    * drag and drop), and export and delete models.
    * 'model' (Modelling home): the read-only list, each model opening in Modelling.
@@ -55,6 +56,9 @@ interface ModelsPageProps {
 export function ModelsPage({ mode }: ModelsPageProps) {
   const me = useMe();
   const canModel = mode === 'manage' && me.spaces.includes('admin');
+  // Admin → Models links to a space the user has, if any; the other lists open in their own.
+  const space =
+    mode === 'manage' ? openSpace(me.spaces) : mode === 'model' ? 'modelling' : 'viewing';
   const { list, reload, added, removed } = useModels();
   const [params, setParams] = useSearchParams();
   const sort = parseSort(params.get('sort'), params.get('dir'));
@@ -72,7 +76,7 @@ export function ModelsPage({ mode }: ModelsPageProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   const newModelButton = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const nameLinks = useRef(new Map<string, HTMLAnchorElement>());
+  const nameLinks = useRef(new Map<string, HTMLElement>());
   /** The row whose name gets focus once a deleted row is gone ('' = the page title). */
   const focusAfterDelete = useRef<string | null>(null);
 
@@ -143,7 +147,7 @@ export function ModelsPage({ mode }: ModelsPageProps) {
     };
   }, [newId]);
 
-  // Drop a file anywhere on the page to import it (Modellers and Admins only).
+  // Drop a file anywhere on the page to import it (Admins only).
   useEffect(() => {
     if (!canModel) return;
     const onDragOver = (event: DragEvent) => {
@@ -342,6 +346,8 @@ export function ModelsPage({ mode }: ModelsPageProps) {
                 if (wasCreated) newModelButton.current?.focus();
               }}
               onChooseFile={chooseFile}
+              openSpace={space}
+              canModel={me.spaces.includes('modelling')}
             />
           </>
         )}
@@ -384,7 +390,7 @@ export function ModelsPage({ mode }: ModelsPageProps) {
           )
         ) : (
           <ModelTable
-            space={mode === 'model' ? 'modelling' : 'viewing'}
+            space={space}
             models={models}
             sort={sort}
             onSort={onSort}

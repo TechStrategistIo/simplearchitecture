@@ -89,7 +89,7 @@ function call(target: FastifyInstance, method: 'GET' | 'POST', url: string, cook
   return method === 'GET' ? get(target, url, cookie) : post(target, url, cookie ? { cookie } : {});
 }
 
-describe('import and export access (Modelling space: Modeller and Admin)', () => {
+describe('import and export access (Modelling space: Modeller)', () => {
   it.each(routes)('%s %s returns 401 when signed out', async (method, url) => {
     const target = await start();
     const res = await call(target, method, url);
@@ -97,7 +97,7 @@ describe('import and export access (Modelling space: Modeller and Admin)', () =>
     expect(res.json<ApiError>().error).toBe('Unauthorized');
   });
 
-  it.each([[['Viewer']], [[]], [['Superuser']]])(
+  it.each([[['Viewer']], [['Admin']], [['Admin', 'Viewer']], [[]], [['Superuser']]])(
     'roles %j get 403 on every route',
     async (roles) => {
       const { target, cookie } = await signedInAs(roles);
@@ -109,7 +109,7 @@ describe('import and export access (Modelling space: Modeller and Admin)', () =>
     },
   );
 
-  it.each([[['Modeller']], [['Admin']], [['Viewer', 'Modeller']]])(
+  it.each([[['Modeller']], [['Admin', 'Modeller']], [['Viewer', 'Modeller']]])(
     'roles %j may use every route',
     async (roles) => {
       const { target, cookie } = await signedInAs(roles);
@@ -155,7 +155,7 @@ describe('body size limits', () => {
   });
 
   it('refuses an OEF body over 10 MB with 413', async () => {
-    const { target, cookie } = await signedInAs(['Admin']);
+    const { target, cookie } = await signedInAs(['Modeller']);
     expect(oefBodyLimit).toBe(10 * 1024 * 1024);
     const res = await post(target, '/api/import/oef', {
       cookie,

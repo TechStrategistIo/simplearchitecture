@@ -330,8 +330,8 @@ describe('the first start', () => {
     expect(res.json<MeResponse>()).toEqual({
       name: 'Made-up Admin',
       email: adminEmail,
-      roles: ['Admin'],
-      spaces: ['viewing', 'modelling', 'admin'],
+      roles: ['Admin', 'Viewer'],
+      spaces: ['viewing', 'admin'],
       signIn: 'local',
     });
     // The first password no longer works, with or without an address, nor does a user name.

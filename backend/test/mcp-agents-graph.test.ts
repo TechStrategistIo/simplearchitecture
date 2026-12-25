@@ -50,11 +50,12 @@ describe("Microsoft Graph's address", () => {
 });
 
 describe('the roles an agent gets', () => {
-  it('gives Viewer and Modeller, and Modeller for Admin', () => {
+  it('gives Viewer and Modeller, and nothing for Admin', () => {
     expect(agentRoles(['Viewer'], roleValues)).toEqual(['Viewer']);
     expect(agentRoles(['Modeller', 'Viewer'], roleValues)).toEqual(['Modeller', 'Viewer']);
-    expect(agentRoles(['Admin'], roleValues)).toEqual(['Modeller']);
-    expect(agentRoles(['Admin', 'Viewer'], roleValues)).toEqual(['Modeller', 'Viewer']);
+    expect(agentRoles(['Admin'], roleValues)).toEqual([]);
+    expect(agentRoles(['Admin', 'Viewer'], roleValues)).toEqual(['Viewer']);
+    expect(agentRoles(['Admin', 'Modeller'], roleValues)).toEqual(['Modeller']);
     expect(agentRoles(['viewer', 'Other'], roleValues)).toEqual([]);
   });
 

@@ -21,6 +21,7 @@ import { convertOef } from '../src/oef/mapper.js';
 import { PostgresModelStore } from '../src/storage/postgres-model-store.js';
 import { agreedMapping } from './helpers.js';
 import { createTestDb, resetTestDb, type TestDb } from './pglite.js';
+import { mcpViewer } from './mcp-helpers.js';
 
 // A Relation's two lists of data are named by direction: Source to target data
 // (`sourceToTargetData`) and Target to source data (`targetToSourceData`). Reversing a Relation swaps
@@ -301,7 +302,7 @@ describe('the MCP read tools', () => {
     const { store, modelId } = await setup(
       bakery([relation({ sourceToTargetData: ['Plans'], targetToSourceData: ['Temperatures'] })]),
     );
-    const element = await new McpReadService(store).element(modelId, 'planner');
+    const element = await new McpReadService(store).element(mcpViewer, modelId, 'planner');
     expect(element.relationships[0]).toMatchObject({
       sourceToTargetData: ['Plans'],
       targetToSourceData: ['Temperatures'],

@@ -7,6 +7,7 @@ import { spaceLabels } from '../src/auth';
 import {
   admin,
   currentLocation,
+  everyRole,
   expectNoSeriousAxeViolations,
   modeller,
   noRole,
@@ -34,7 +35,7 @@ async function openUserMenu() {
   fireEvent.click(await screen.findByRole('button', { name: /account menu$/ }));
 }
 
-async function showPage(path: string, title: string, me: MeResponse = admin) {
+async function showPage(path: string, title: string, me: MeResponse = everyRole) {
   const fetchMock = stubApi(me);
   renderAt(path);
   await screen.findByRole('heading', { level: 1, name: title });
@@ -196,7 +197,7 @@ describe('access on the help pages', () => {
   });
 
   it.each([
-    ['modelling', 'Modelling', 'It is for people with the Modeller role or higher.'],
+    ['modelling', 'Modelling', 'It is for people with the Modeller role. Ask'],
     ['admin', 'Admin', 'It is for people with the Admin role. Ask'],
   ] as const)(
     'tells a Viewer they have no access on the %s page, with no Open link',
@@ -221,10 +222,10 @@ describe('access on the help pages', () => {
   });
 
   it.each(['viewing', 'modelling', 'admin'] as const)(
-    'shows an Admin no notice and an Open link on the %s page',
+    'shows someone with every role no notice and an Open link on the %s page',
     async (space) => {
       const label = spaceLabels[space];
-      await showPage(`/help/${space}`, `${label} help`, admin);
+      await showPage(`/help/${space}`, `${label} help`, everyRole);
 
       expect(document.querySelector('.help-notice')).toBeNull();
       expect(screen.getByRole('link', { name: `Open ${label}` }).getAttribute('href')).toBe(
@@ -233,8 +234,8 @@ describe('access on the help pages', () => {
     },
   );
 
-  it('shows an Admin access to every space on the index', async () => {
-    await showPage('/help', 'Help', admin);
+  it('shows someone with every role access to every space on the index', async () => {
+    await showPage('/help', 'Help', everyRole);
     expect(document.body.textContent).not.toContain('No access');
   });
 });

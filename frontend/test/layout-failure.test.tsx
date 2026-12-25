@@ -8,7 +8,7 @@ import {
   LayoutTimeoutError,
   withinTimeLimit,
 } from '../src/viewing/explorer/canvas/elkLayout';
-import { admin, renderAt, stubApi } from './helpers';
+import { everyRole, renderAt, stubApi } from './helpers';
 
 // When the automatic layout fails or takes too long, the canvas says what happened and what to do,
 // and stays usable: its cards are placed without the layout. Made-up data only.
@@ -48,7 +48,7 @@ const summary: ModelSummary = {
 };
 
 function open() {
-  stubApi(admin, ({ url, method }) => {
+  stubApi(everyRole, ({ url, method }) => {
     if (method !== 'GET') return undefined;
     if (url === '/api/models') return Response.json({ models: [summary] });
     if (url === `/api/models/${modelId}`) return Response.json(model);

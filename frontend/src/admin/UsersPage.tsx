@@ -44,11 +44,11 @@ type Open =
   | { kind: 'first-password'; user: LocalUser; password: string }
   | { kind: 'remove'; user: LocalUser };
 
-/** What each role lets the user do, next to what the roles it includes do. */
+/** The space each role opens, and what the user does there. */
 const roleWords: Record<Role, string> = {
-  Admin: 'Manages models, users and settings',
-  Modeller: 'Changes elements, relationships and views',
-  Viewer: 'Reads models and views',
+  Admin: 'Opens Admin: manages models, users and settings',
+  Modeller: 'Opens Modelling: changes elements, relationships and views',
+  Viewer: 'Opens Viewing: reads models and views',
 };
 
 function message(error: unknown, fallback: string): string {
@@ -214,7 +214,7 @@ function UserDialog({
               </label>
             ))}
             <p className="hint" id="user-roles-hint">
-              Roles add up. Modeller includes what a Viewer can do, and Admin includes both.
+              Each role opens its own space only. Tick several to give access to more than one.
             </p>
           </fieldset>
           {editing && (

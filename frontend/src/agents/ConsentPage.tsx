@@ -53,9 +53,11 @@ export function ConsentPage() {
   const status = useRef<HTMLDivElement>(null);
   const [guarded, setGuarded] = useState(true);
   const [stuck, setStuck] = useState(false);
-  const canAllow = me.spaces.includes('viewing');
-  // The agent gets the roles of this sign-in: a Modeller's agent can change the models too.
+  const canAllow = me.spaces.length > 0;
+  // The agent gets the roles of this sign-in, and so the tools of each (see mcp-server.ts).
   const canChange = me.spaces.includes('modelling');
+  const canRead = canChange || me.spaces.includes('viewing');
+  const canReadLogs = me.spaces.includes('admin');
 
   useEffect(() => {
     if (id === null || invalidFromStart) return;
@@ -190,9 +192,9 @@ export function ConsentPage() {
             </h1>
             <p>
               You&apos;re signed in as {me.name}, but you don&apos;t have a role in
-              SimpleArchitecture yet. An agent can only read what you can see.
+              SimpleArchitecture yet. An agent gets your access and no more.
             </p>
-            <p>Ask an administrator for the Viewer role or higher.</p>
+            <p>Ask an administrator to give you the Viewer, Modeller or Admin role.</p>
             {state.error && (
               <p className="alert" role="alert">
                 Something went wrong. Try again.
@@ -238,27 +240,34 @@ export function ConsentPage() {
             </dl>
             <p className="consent-lead">If you allow it, it can:</p>
             <ul className="consent-can">
-              <li>
-                <Icon name="check" size="sm" />
-                Read the models you can see in Viewing
-              </li>
-              {canChange ? (
-                <>
-                  <li>
-                    <Icon name="check" size="sm" />
-                    Add and change elements and relationships, as you, one at a time
-                  </li>
-                  <li>
-                    <Icon name="x" size="sm" />
-                    It can&apos;t delete anything
-                  </li>
-                </>
-              ) : (
+              {canRead && (
                 <li>
-                  <Icon name="x" size="sm" />
-                  It can&apos;t change, add or delete anything
+                  <Icon name="check" size="sm" />
+                  Read the models
                 </li>
               )}
+              {canChange && (
+                <li>
+                  <Icon name="check" size="sm" />
+                  Add and change elements and relationships, as you, one at a time
+                </li>
+              )}
+              {canReadLogs && (
+                <li>
+                  <Icon name="check" size="sm" />
+                  Read the app&apos;s logs
+                </li>
+              )}
+              {!canRead && (
+                <li>
+                  <Icon name="x" size="sm" />
+                  It can&apos;t read the models
+                </li>
+              )}
+              <li>
+                <Icon name="x" size="sm" />
+                {canChange ? "It can't delete anything" : "It can't change, add or delete anything"}
+              </li>
             </ul>
             <p>
               It stays connected until you disconnect it, it is unused for 30 days, or your access
