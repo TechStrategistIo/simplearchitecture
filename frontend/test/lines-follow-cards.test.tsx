@@ -6,7 +6,8 @@ import { floatingEnds, type EndBox } from '../src/viewing/explorer/canvas/edgeLi
 import { moveSteps } from '../src/viewing/explorer/canvas/positions';
 import type { JgfDocument, ModelSummary } from '@simplearchitecture/shared';
 import { bakeryId, bakeryModel, bakerySummary } from './fixtures';
-import { modeller, renderAt, stubApi, viewer, type Handler } from './helpers';
+import { modeller, renderAt, stubApi, urlOf, viewer, type Handler } from './helpers';
+import { settle } from './settle';
 
 // Lines without a layout route leave and enter where their cards face each other, and a renamed
 // card never grows over its neighbour. Made-up data (the bakery fixture).
@@ -112,11 +113,29 @@ async function open(
     bakerySummary,
   ],
 ) {
-  stubApi(space === 'viewing' ? viewer : modeller, modelApi(modelId, model, summary));
+  const fetchMock = stubApi(
+    space === 'viewing' ? viewer : modeller,
+    modelApi(modelId, model, summary),
+  );
   renderAt(`/${space}/models/${modelId}/elements/${encodeURIComponent(id)}?depth=1`);
   await waitFor(() => {
     expect(cardIds()).toHaveLength(count);
     expect(canvasEl().querySelectorAll('.react-flow__edge').length).toBeGreaterThan(0);
+  });
+  return fetchMock;
+}
+
+/** The answers to the reads of one element, leaving out the reads the app cancelled. */
+function elementReads(fetchMock: ReturnType<typeof stubApi>, modelId: string, id: string) {
+  const { calls, settledResults } = fetchMock.mock;
+  return settledResults.filter((_, index) => {
+    const [input, init] = calls[index] ?? [];
+    return (
+      input !== undefined &&
+      urlOf(input) === `/api/models/${modelId}/elements/${id}` &&
+      (init?.method ?? 'GET') === 'GET' &&
+      init?.signal?.aborted !== true
+    );
   });
 }
 
@@ -168,7 +187,7 @@ describe('a moved card', () => {
 
 describe('a renamed card', () => {
   it('grows only into free room and never covers its neighbour', async () => {
-    await open('modelling', 'hub', 4, [rowId, rowModel, rowSummary]);
+    const fetchMock = await open('modelling', 'hub', 4, [rowId, rowModel, rowSummary]);
     // The leftmost of the row of three has a neighbour right beside it.
     const row = ['one', 'two', 'three'].sort((a, b) => boxOf(a).x - boxOf(b).x);
     const [renamed = '', neighbour = ''] = row;
@@ -186,14 +205,22 @@ describe('a renamed card', () => {
     await waitFor(() => {
       expect(nameField().value).toBe(oldName);
     });
-    // The version is read before a save.
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Selecting the card reads its version. Save only once the app has taken in the answer.
+    const reads = () => elementReads(fetchMock, rowId, renamed);
+    await waitFor(() => {
+      const [read] = reads();
+      expect(read?.type === 'fulfilled' && read.value.bodyUsed).toBe(true);
+    });
+    await settle();
     const longName = `${oldName} with a very long name that needs many more words to fit in`;
     fireEvent.change(nameField(), { target: { value: longName } });
     fireEvent.keyDown(nameField(), { key: 'Enter', ctrlKey: true });
     await waitFor(() => {
       expect(card(renamed)?.textContent).toContain('many more words');
     });
+    // A form without the version reads the element again to save.
+    expect(reads()).toHaveLength(1);
+    await settle();
     for (const id of others) expect(nodeOf(id)?.style.transform, id).toBe(before.get(id));
     const grown = boxOf(renamed);
     for (const id of others) {
