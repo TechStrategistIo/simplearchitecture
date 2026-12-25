@@ -1,3 +1,4 @@
+import type { Space } from '@simplearchitecture/shared';
 import type { MouseEvent } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { spaceLabels, useMe } from './auth';
@@ -13,7 +14,10 @@ import { ThemeMenu } from './shell/ThemeMenu';
 import { UserMenu } from './shell/UserMenu';
 
 /** Where the skip link goes on each screen (the first focusable element on the page). */
-function skipTarget(pathname: string): { id: string; label: string } {
+function skipTarget(pathname: string, allowed: readonly Space[]): { id: string; label: string } {
+  // Without the space's role, the page is the no-access page.
+  const space = pathname.split('/')[1];
+  if (!allowed.some((each) => each === space)) return { id: 'content', label: 'Skip to content' };
   if (pathname.startsWith('/viewing/models/') || pathname.startsWith('/modelling/models/')) {
     return { id: 'canvas', label: 'Skip to canvas' };
   }
@@ -30,7 +34,7 @@ export function Shell() {
   const { pathname } = useLocation();
   const inViewing = pathname === '/viewing' || pathname.startsWith('/viewing/');
   const inModelling = pathname === '/modelling' || pathname.startsWith('/modelling/');
-  const skip = skipTarget(pathname);
+  const skip = skipTarget(pathname, me.spaces);
 
   const onSkip = (event: MouseEvent<HTMLAnchorElement>) => {
     const target = document.getElementById(skip.id);
