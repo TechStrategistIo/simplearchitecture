@@ -80,6 +80,12 @@ const logRequests = (fetchMock: ReturnType<typeof stubApi>) =>
 const panel = () => screen.getByRole('region', { name: 'Log entries' });
 const lines = () => Array.from(panel().querySelectorAll<HTMLElement>(':scope > .log-line'));
 
+/** What the page's own live region says. */
+const status = () => document.querySelector('.page > .vh[role="status"]')?.textContent;
+/** The text an input is described by. */
+const describedBy = (input: HTMLElement) =>
+  document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent;
+
 async function openPage(
   answer: (params: URLSearchParams) => Response | Promise<Response>,
   me = admin,
@@ -220,17 +226,27 @@ describe('Admin → Logs', () => {
   });
 
   it.each([
-    ['From empty', { from: '' }, 'From', 'Choose a From date.'],
-    ['To before From', { from: '2026-03-10', to: '2026-03-09' }, 'To', "To can't be before From."],
+    ['From empty', { from: '' }, 'From', 'Choose a From date.', 'From'],
+    ['To empty', { to: '' }, 'To', 'Choose a To date.', 'To'],
+    ['both empty', { from: '', to: '' }, 'From', 'Choose a From date.', 'From'],
+    [
+      'To before From',
+      { from: '2026-03-10', to: '2026-03-09' },
+      'To',
+      "To can't be before From.",
+      'From',
+    ],
     [
       'more than 31 days',
       { from: '2026-01-01', to: '2026-03-10' },
       'To',
       'Choose 31 days or fewer.',
+      'To',
     ],
-  ])('says what is wrong with %s, and asks for nothing', async (_name, values, field, message) => {
+  ])('says what is wrong with %s, and asks for nothing', async (...row) => {
+    const [, values, field, message, focused] = row;
     const fetchMock = await openPage(ok({ entries, truncated: false }));
-    await screen.findByRole('region', { name: 'Log entries' });
+    await screen.findByText('3 log entries.');
     for (const [name, value] of Object.entries(values)) {
       fireEvent.change(screen.getByLabelText(name === 'from' ? 'From' : 'To'), {
         target: { value },
@@ -243,7 +259,64 @@ describe('Admin → Logs', () => {
     const error = document.getElementById(input.getAttribute('aria-describedby') ?? '');
     expect(error?.textContent).toBe(message);
     expect(error?.className).toBe('field-error');
+    expect(document.activeElement).toBe(screen.getByLabelText(focused));
+    // Focus reads the error: the status says nothing, not even the last count.
+    expect(status()).toBe('');
     expect(logRequests(fetchMock)).toHaveLength(1);
+  });
+
+  it('marks both dates when To is before From, and focuses From again each time', async () => {
+    const fetchMock = await openPage(ok({ entries, truncated: false }));
+    await screen.findByText('3 log entries.');
+    const from = screen.getByLabelText('From');
+    const to = screen.getByLabelText('To');
+    fireEvent.change(from, { target: { value: '2026-03-10' } });
+    fireEvent.change(to, { target: { value: '2026-03-09' } });
+    const button = screen.getByRole('button', { name: 'Show logs' });
+
+    for (let time = 0; time < 2; time += 1) {
+      button.focus();
+      fireEvent.click(button);
+      expect(document.activeElement).toBe(from);
+      for (const input of [from, to]) {
+        expect(input.getAttribute('aria-invalid')).toBe('true');
+        expect(describedBy(input)).toBe("To can't be before From.");
+      }
+      // Shown once, under To.
+      expect(screen.getAllByText("To can't be before From.")).toHaveLength(1);
+      expect(status()).toBe('');
+    }
+    expect(logRequests(fetchMock)).toHaveLength(1);
+
+    fireEvent.change(to, { target: { value: '2026-03-10' } });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByText('3 log entries.');
+    for (const input of [from, to]) {
+      expect(input.getAttribute('aria-invalid')).toBe('false');
+      expect(input.getAttribute('aria-describedby')).toBeNull();
+    }
+    expect(logRequests(fetchMock)).toHaveLength(2);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('announces the error when focus is already in the date to correct', async () => {
+    const fetchMock = await openPage(ok({ entries, truncated: false }));
+    await screen.findByText('3 log entries.');
+    const from = screen.getByLabelText('From');
+    fireEvent.change(from, { target: { value: '' } });
+    from.focus();
+    fireEvent.submit(screen.getByRole('form', { name: 'Log dates and level' }));
+    expect(document.activeElement).toBe(from);
+    expect(status()).toBe('Choose a From date.');
+    expect(logRequests(fetchMock)).toHaveLength(1);
+
+    // From elsewhere, focus reads it: the status is cleared so it isn't read twice.
+    const button = screen.getByRole('button', { name: 'Show logs' });
+    button.focus();
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(from);
+    expect(status()).toBe('');
   });
 
   it('says when there are no entries', async () => {

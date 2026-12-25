@@ -1,4 +1,5 @@
 import {
+  logRangeMessages,
   logRangeProblems,
   maxLogEntries,
   type LogEntry,
@@ -57,6 +58,15 @@ interface Loaded {
   withDate: boolean;
 }
 
+/** The message under each date that has one. */
+interface Problems {
+  from?: string;
+  to?: string;
+}
+
+/** From is later than To: both dates are wrong, though the one message shows under To. */
+const isReversed = (problems: Problems) => problems.to === logRangeMessages.toBeforeFrom;
+
 /**
  * Admin → Logs: what the server logged, newest first, for a range of days in the browser's time
  * zone (today by default). Loads on first render and on Show logs only.
@@ -66,11 +76,15 @@ export function LogsPage() {
   const [from, setFrom] = useState(() => localDay(new Date()));
   const [to, setTo] = useState(() => localDay(new Date()));
   const [level, setLevel] = useState<'' | LogLevelName>('');
-  const [problems, setProblems] = useState<{ from?: string; to?: string }>({});
+  const [problems, setProblems] = useState<Problems>({});
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState<Loaded | undefined>(undefined);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const [announced, setAnnounced] = useState('');
+  // A new object each time, so failing on the same date twice still runs the effect.
+  const [focus, setFocus] = useState<{ field: 'from' | 'to'; message: string } | null>(null);
+  const fromInput = useRef<HTMLInputElement>(null);
+  const toInput = useRef<HTMLInputElement>(null);
   const lastQuery = useRef<LogsQuery | undefined>(undefined);
   const running = useRef<AbortController | undefined>(undefined);
 
@@ -113,11 +127,26 @@ export function LogsPage() {
     };
   }, [fetchLogs]);
 
+  // Moves focus once the error it's described by is on the page.
+  useEffect(() => {
+    if (!focus) return;
+    const input = focus.field === 'from' ? fromInput.current : toInput.current;
+    // Already there, focus() would do nothing and the error would go unread: announce it instead.
+    if (input === document.activeElement) setAnnounced(focus.message);
+    else input?.focus();
+  }, [focus]);
+
   const submit = () => {
-    const found: { from?: string; to?: string } = {};
+    const found: Problems = {};
     for (const problem of logRangeProblems(from, to)) found[problem.field] ??= problem.message;
     setProblems(found);
-    if (found.from !== undefined || found.to !== undefined) return;
+    const message = found.from ?? found.to;
+    if (message !== undefined) {
+      setAnnounced('');
+      setFocus({ field: found.from !== undefined || isReversed(found) ? 'from' : 'to', message });
+      return;
+    }
+    setFocus(null);
     load({
       from,
       to,
@@ -131,6 +160,9 @@ export function LogsPage() {
   };
 
   const response = loaded?.response;
+  const reversed = isReversed(problems);
+  const fromError =
+    problems.from !== undefined ? 'logs-from-error' : reversed ? 'logs-to-error' : undefined;
 
   return (
     <main id="content" tabIndex={-1} className="page-scroll">
@@ -155,11 +187,12 @@ export function LogsPage() {
           <div className="field">
             <label htmlFor="logs-from">From</label>
             <input
+              ref={fromInput}
               id="logs-from"
               type="date"
               value={from}
-              aria-invalid={problems.from !== undefined}
-              aria-describedby={problems.from === undefined ? undefined : 'logs-from-error'}
+              aria-invalid={fromError !== undefined}
+              aria-describedby={fromError}
               onChange={(event) => {
                 setFrom(event.target.value);
               }}
@@ -173,6 +206,7 @@ export function LogsPage() {
           <div className="field">
             <label htmlFor="logs-to">To</label>
             <input
+              ref={toInput}
               id="logs-to"
               type="date"
               value={to}
