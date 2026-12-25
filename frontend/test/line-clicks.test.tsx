@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nearestLineAt } from '../src/viewing/explorer/canvas/ExplorerCanvas';
 import type * as Labels from '../src/viewing/explorer/canvas/labels';
 import { admin, renderAt, stubApi, viewer } from './helpers';
+import { settle } from './settle';
 
 // One click on a line or its label opens the relationship. Made-up data only.
 
@@ -204,7 +205,7 @@ describe('a click on a line or its label', () => {
       before = viewport();
     }
     pressAndMove(label, { x: 100, y: 100 }, { x: 130, y: 120 });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     expect(viewport()).not.toBe(before);
     expect(within(details()).queryByRole('heading', { name: /relates to/ })).toBeNull();
   });
@@ -214,7 +215,7 @@ describe('a click on a line or its label', () => {
     const label = await labelOf(await line(/Gateway/));
     fireEvent.pointerDown(label, { clientX: 100, clientY: 100 });
     fireEvent.click(label, { clientX: 160, clientY: 130 });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     expect(within(details()).queryByRole('heading', { name: /relates to/ })).toBeNull();
   });
 
@@ -241,7 +242,7 @@ describe('a click on a line or its label', () => {
     fireEvent.mouseEnter(edge);
     fireEvent.mouseLeave(edge);
     fireEvent.mouseEnter(canvas().querySelector('.react-flow__node') as HTMLElement);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     observer.disconnect();
     expect(dropped).toBe(0);
     expect(canvas().querySelectorAll('.react-flow__edge')).toHaveLength(2);

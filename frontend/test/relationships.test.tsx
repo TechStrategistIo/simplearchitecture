@@ -1281,9 +1281,7 @@ describe('Relation properties on the forms', () => {
     await waitFor(() => {
       expect(lines()).toBe(count + 1);
     });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    });
+    await settle();
     expect(positions()).toEqual(before);
   });
 

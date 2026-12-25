@@ -7,6 +7,7 @@ import {
   connectHandleReach,
 } from '../src/viewing/explorer/canvas/connectHandle';
 import { admin, renderAt, stubApi, viewer } from './helpers';
+import { settle } from './settle';
 
 // In Modelling, a card's connect handle can always be grabbed, even where a line's label lies over
 // it. Made-up data only.
@@ -115,7 +116,7 @@ describe('a label over a connect handle (Modelling)', () => {
     // While the pointer stays at the handle (5px from its centre on the canvas), now on the handle
     // itself, the card stays above.
     pointerMove(handle as Element, { x: at.x + 5 * at.zoom, y: at.y });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     expect(lifted('hub')).toBe(true);
     // Away from it, the labels are on top again.
     pointerMove(label() as HTMLElement, { x: at.x + 200, y: at.y + 200 });
@@ -135,7 +136,7 @@ describe('a label over a connect handle (Modelling)', () => {
   it('has no handle to let through in Viewing', async () => {
     await open('viewing');
     pointerMove(label() as HTMLElement, handleOnScreen('hub'));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     expect(lifted('hub')).toBe(false);
   });
 });
