@@ -1,6 +1,6 @@
 # Modelling: elements and relationships
 
-For Modellers and Admins: how to create and change elements and relationships.
+For Modellers: how to create and change elements and relationships.
 
 Modelling is the same screen as Viewing, with editing on. The details panel is always a form: there is no Edit button. What the element and relationship types are, and which standard properties each has, is set by the [default metamodel](../metamodel/default-metamodel.md).
 

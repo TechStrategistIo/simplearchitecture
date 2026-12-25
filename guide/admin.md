@@ -8,14 +8,16 @@ With SSO, people and their roles aren't managed here: they come from your sign-i
 
 **Admin → Models** lists every model. Click a column header to sort the list by it, and again to reverse the order.
 
-- **New model** creates an empty model from a name. Names don't have to be unique.
+- **New model** creates an empty model from a name. Names don't have to be unique. Its first element is added in Modelling, by someone with the Modeller role.
 - **Import file** brings in a JSON Graph Format or ArchiMate file as a new model. You can also drop the file anywhere on the page. See [Import and export](import-and-export.md).
 - **Export**, on each row, downloads the model as a JSON Graph Format file.
 - **Delete** removes a model, with its views. It can't be undone, so export it first if you may need it.
 
+A model's name and its **Open** button lead to the model in Viewing, or in Modelling for an Admin with the Modeller role and not Viewer. With the Admin role only, you manage the models here but can't open them, so there are no such links.
+
 ### The demo model
 
-A new database starts with one made-up model, **Quillfeather Mutual (sample)**, an invented insurer, so there is something to explore at the first sign-in. Everyone who can sign in sees it, and it works like any other model.
+A new database starts with one made-up model, **Quillfeather Mutual (sample)**, an invented insurer, so there is something to explore at the first sign-in. Everyone with a role sees it, and it works like any other model.
 
 The app adds it once, when it first creates its tables. Delete it when you no longer need it: it doesn't come back, and upgrading an existing database never adds it. Its extra properties (hosting and supplier on elements, protocol on relationships) stay on [Properties](#properties) after that, where you can delete them too.
 
@@ -62,8 +64,8 @@ When the host's `OIDC_*` settings set the provider, the page shows them and they
 
 **Local users** lists who can sign in while SSO is off, with their full name, email address, roles and status. While SSO is on, the list is there to read only.
 
-- **Add user**: a full name, the email address they sign in with, and one or more roles. Roles add up: Modeller includes what a Viewer can do, and Admin includes both (see [The roles](sign-in.md#the-roles)). An email address belongs to one user. The app makes a random first password and shows it once, with a **Copy** button. Give it to the person in person or by phone; they choose their own at their first sign-in.
-- **Edit** (the pencil): change the full name, email address or roles, or turn **Can sign in** off to disable the account. A change of roles, or turning sign-in off, signs the person out at once.
+- **Add user**: a full name, the email address they sign in with, and one or more roles. Viewer is ticked to start with. Each role opens its own space only, so tick every role the person needs (see [The roles](sign-in.md#the-roles)). An email address belongs to one user. The app makes a random first password and shows it once, with a **Copy** button. Give it to the person in person or by phone; they choose their own at their first sign-in.
+- **Edit** (the pencil): change the full name, email address or roles, or turn **Can sign in** off to disable the account. A change of roles, or turning sign-in off, signs the person out at once. You can give yourself more roles this way too.
 - **New password** (the lock): gives a new random first password, for someone who has forgotten theirs. It signs them out and unlocks the account if it was locked after too many wrong passwords.
 - **Remove** (the bin): the person can't sign in again. Models and changes keep the name they were made under.
 

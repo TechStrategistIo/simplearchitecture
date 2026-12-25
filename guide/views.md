@@ -1,11 +1,11 @@
 # Views
 
-For everyone, and for Modellers who make and change views: a view is a named canvas that is stored. It holds a set of elements and relationships of one model, laid out as you left them, and anyone who can see the model can open it.
+For Viewers, and for Modellers who make and change views: a view is a named canvas that is stored. It holds a set of elements and relationships of one model, laid out as you left them, and anyone who can see the model can open it.
 
 ## Who can do what
 
-- **Viewers** (and everyone above) open every view of a model, in Viewing or Modelling. A view can't be private.
-- **Modellers and Admins** save, change, rename and delete views, and put them in folders, in Modelling.
+- **Viewers and Modellers** open every view of a model, Viewers in Viewing and Modellers in Modelling. A view can't be private.
+- **Modellers** save, change, rename and delete views, and put them in folders, in Modelling.
 
 ## Save a view
 
@@ -29,7 +29,7 @@ An element's details panel has a **Used in views** section: every view that hold
 
 ## Folders
 
-Views can be grouped in folders, one level deep. A folder is a name on the views in it, so there are no empty folders. Everyone sees the folders; only Modellers and Admins change them.
+Views can be grouped in folders, one level deep. A folder is a name on the views in it, so there are no empty folders. Viewers see the folders too; only Modellers change them.
 
 - **Open and close a folder:** click its header. Folders start open, and your browser remembers the ones you closed.
 - **Filter:** from 9 views on, a filter box matches view names and folder names.
@@ -66,7 +66,7 @@ A view never laid out by hand is laid out automatically when it opens, and a car
 
 Containers fit what they hold. A view opens with each container just big enough for its cards.
 
-In Viewing, and for Viewers, you can still move and resize cards, or change **Group by**, to look at the view another way, but nothing is saved and the address doesn't change. Choosing the view's own Group by again brings back its saved layout, as does opening the view again.
+In Viewing, you can still move and resize cards, or change **Group by**, to look at the view another way, but nothing is saved and the address doesn't change. Choosing the view's own Group by again brings back its saved layout, as does opening the view again.
 
 ### Moving a line
 

@@ -18,13 +18,15 @@ Any provider works that publishes its discovery metadata over https and can send
 
 ## The roles
 
-| Role     | Can                                                                                                                                           |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Viewer   | Read every model and view (Viewing)                                                                                                           |
-| Modeller | Also change elements, relationships and views (Modelling)                                                                                     |
-| Admin    | Also import, export and delete models, define properties, set the branding, see the database status and disconnect anyone's AI agents (Admin) |
+| Role     | Can                                                                                                                                              |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Viewer   | Read every model and view (Viewing)                                                                                                              |
+| Modeller | Read every model, and change its elements, relationships and views (Modelling)                                                                   |
+| Admin    | Create, import, export and delete models, define properties, set the branding, see the database status and disconnect anyone's AI agents (Admin) |
 
-Each role includes the ones above it. A person without any of the three values gets no access.
+Each role opens its own space only: Viewer opens Viewing, Modeller opens Modelling and Admin opens Admin. A person can have several roles and then has all their spaces. Someone who manages the app and also changes models needs both Admin and Modeller.
+
+With a provider, give each person every role they need there: the claim must hold the value of each one, so an Admin who also models needs both the Admin and the Modeller value. Putting a person in several groups, or giving them several app roles, does this. A person without any of the three values gets no access.
 
 Roles are read when a person signs in. If you remove a role at the provider, it takes effect at their next sign-in: at most 8 hours later, or 30 minutes after they stop using the app. For AI agents a person connected, the app reads the roles from the provider again about every 5 minutes while the agent is used, and ends the connection when the person no longer has a role (see [Connect an AI agent](connect-an-ai-agent.md#how-long-it-lasts)).
 
@@ -73,10 +75,10 @@ Sign-out ends the person's session in the app, then sends the browser to the pro
 For a team that doesn't use an OpenID Connect provider: the app keeps its own users.
 
 1. **Leave the `OIDC_*` settings out.** To keep them but not use them, set `OIDC_ENABLED` to `false`: they are then not read.
-2. **Set `INITIAL_ADMIN_PASSWORD`** to a first password for the first Admin: 12 to 200 characters. On its first start, when there are no users yet, the app creates one Admin with this password. Without it, the app doesn't start and its log says why.
+2. **Set `INITIAL_ADMIN_PASSWORD`** to a first password for the first Admin: 12 to 200 characters. On its first start, when there are no users yet, the app creates one Admin with this password, who has the Admin and Viewer roles. Without it, the app doesn't start and its log says why.
 3. **Open the app** and enter that password. Nobody has signed in yet, so the page asks for nothing else. The app then asks for your full name, your email address and a new password, which only you know. From then on, you sign in with your email address.
 4. **Remove `INITIAL_ADMIN_PASSWORD`** from the settings. Once there are users, it isn't read again; the log says so at each start until it is removed.
-5. **Add the team** under **Admin → Users & SSO** (see [The Admin space](admin.md#users)), each with their full name, email address and one or more roles. The app makes a random first password for each person and shows it to you once. Give it to them in person or by phone. They choose their own at their first sign-in.
+5. **Add the team** under **Admin → Users & SSO** (see [The Admin space](admin.md#users)), each with their full name, email address and one or more roles. Viewer is ticked to start with; each role opens its own space only, so tick every role the person needs. To change models yourself, give yourself the Modeller role too: you then sign in again. The app makes a random first password for each person and shows it to you once. Give it to them in person or by phone. They choose their own at their first sign-in.
 
 `LOCAL_ADMIN_PASSWORD`, the name of this setting before 0.81.0, still works. `INITIAL_ADMIN_PASSWORD` is used when both are set.
 
@@ -92,7 +94,7 @@ How it is kept safe:
 - There is always at least one enabled Admin: the last one can't lose the role, be disabled or be removed.
 - People sign in on the app's own page, over https. Use a strong, unique `INITIAL_ADMIN_PASSWORD`, and do the first sign-in soon after the first start.
 
-**If no Admin can sign in** (every Admin has forgotten their password), set `SSO_RECOVERY` to `true` and `INITIAL_ADMIN_PASSWORD` to a new first password, and start the app again. Sign in with the user name `admin` and that password, give a full name, an email address and a new password, then remove both settings. The other users stay as they are.
+**If no Admin can sign in** (every Admin has forgotten their password), set `SSO_RECOVERY` to `true` and `INITIAL_ADMIN_PASSWORD` to a new first password, and start the app again. Sign in with the user name `admin` and that password, give a full name, an email address and a new password, then remove both settings. This Admin has the Admin and Viewer roles. The other users stay as they are.
 
 **Switching later.** Going from local users to a provider, or back, keeps every model. People get new ids with the other sign-in, so the audit trail shows them as new users. The local users stay in the database, unused, until you switch back.
 

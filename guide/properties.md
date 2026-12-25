@@ -10,8 +10,8 @@ Nothing else can be added: the forms have no **Add field**, and the server refus
 ## Who can do what
 
 - **Admins** add, edit and delete properties on Admin → Properties.
-- **Modellers and Admins** fill them in on the forms in Modelling, and Text and Choice element properties in the catalog too.
-- **Everyone with a role** sees them in the details panel, and element properties in the catalog. Element properties can also be used in the filters and **Group by**; relation properties in **Show Viewpoints** and in labels.
+- **Modellers** fill them in on the forms in Modelling, and Text and Choice element properties in the catalog too.
+- **Viewers and Modellers** see them in the details panel, and element properties in the catalog. Element properties can also be used in the filters and **Group by**; relation properties in **Show Viewpoints** and in labels.
 
 ## Admin → Properties
 

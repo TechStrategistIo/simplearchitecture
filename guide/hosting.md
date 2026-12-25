@@ -41,7 +41,7 @@ The image needs `APP_DOMAIN`, `DATABASE_URL` and `SESSION_SECRET`, and the setti
 | `OIDC_ROLE_MODELLER`     |        | The value that gives Modeller                                                                                                                       |
 | `OIDC_ROLE_VIEWER`       |        | The value that gives Viewer                                                                                                                         |
 
-**Sign-in with local users** is the default, and needs only `INITIAL_ADMIN_PASSWORD` for the first start: 12 characters or more, the first password of the first Admin. Remove it after the first sign-in. See [Sign-in without a provider](sign-in.md#sign-in-without-a-provider).
+**Sign-in with local users** is the default, and needs only `INITIAL_ADMIN_PASSWORD` for the first start: 12 characters or more, the first password of the first Admin, who has the Admin and Viewer roles. Remove it after the first sign-in. See [Sign-in without a provider](sign-in.md#sign-in-without-a-provider).
 
 **Sign-in with your provider** can be turned on in the app, without any setting (see [Turn SSO on in the app](sign-in.md#turn-sso-on-in-the-app)). To set it on the host instead, all seven `OIDC_*` settings are needed. How to get the provider's values is in [Sign-in and roles](sign-in.md), and for Microsoft Entra ID in [Azure examples](azure.md#microsoft-entra-id).
 

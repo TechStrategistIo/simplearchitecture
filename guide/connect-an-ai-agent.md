@@ -1,8 +1,16 @@
 # Connect an AI agent
 
-For everyone with a role, and one section for hosts: how to let an AI agent such as Claude read the architecture models you can see, so you can ask it questions about them, and, for Modellers, add and change elements and relationships.
+For everyone with a role, and one section for hosts: how to let an AI agent such as Claude read the architecture models, so you can ask it questions about them, for Modellers also add and change elements and relationships, and for Admins read the app's logs.
 
-The agent can read what you can see in Viewing. If you are a Modeller or an Admin, it can also add and change elements and relationships, one at a time, with the same rules as Modelling (see [What the agent can change](#what-the-agent-can-change)). It can never delete anything. You sign in as yourself, so the agent has your access and no more.
+What the agent can do follows your roles. You sign in as yourself, so the agent has your access and no more:
+
+| Your role | What the agent can do                                                                                                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Viewer    | Read every model and view                                                                                                                                                               |
+| Modeller  | Read every model and view, and add and change elements and relationships, one at a time, with the same rules as Modelling (see [What the agent can change](#what-the-agent-can-change)) |
+| Admin     | Read the app's logs (see [What an Admin's agent can read](#what-an-admins-agent-can-read)), and no models                                                                               |
+
+With several roles, the agent can do what each of them gives. It can never delete anything.
 
 The app works like other MCP services: you give the agent one address, sign in when it asks, and allow it. There is no client id to set up, and nothing to change at your sign-in provider.
 
@@ -10,7 +18,7 @@ An agent that runs on its own, with no person signing in, uses an identity of it
 
 ## Before you start
 
-- You need the Viewer role or higher.
+- You need a role: Viewer or Modeller for an agent that reads the models, Modeller for one that changes them, Admin for one that reads the logs.
 - The address for your agent is `https://<your app's domain>/mcp`. The app shows it, with a Copy button, on **Connected apps** (account menu, top right).
 - For claude.ai and Claude Desktop, your host must let Anthropic's servers reach the app (see [For hosts](#for-hosts)). If the app is reachable only inside your network, use Claude Code.
 
@@ -49,15 +57,15 @@ Before an agent connects, the app shows who is asking and what the agent may do:
 
 - **Name it gives**: what the agent says it is called. Any app can say anything here, so don't rely on it.
 - **Sends you back**: the address your browser returns to. The app checks this. For claude.ai and Claude Desktop it is `claude.ai`; for Claude Code it is "an app on this computer".
-- What the agent can do: read the models you can see in Viewing. For a Modeller or an Admin, also add and change elements and relationships as you. It can't delete anything.
+- What the agent can and can't do with your roles: read the models (Viewer or Modeller), add and change elements and relationships as you (Modeller), and read the app's logs (Admin). It can't delete anything.
 
 Click **Allow** only if you started connecting this agent yourself, just now. If not, click **Deny**.
 
 ## What the agent can ask
 
-Every agent gets seven read-only tools:
+For a Viewer or a Modeller, the agent gets seven read-only tools. An agent of someone with only the Admin role doesn't get them, and the app refuses them even if it asks.
 
-- **List models**: the models you can see, with their size.
+- **List models**: every model, with their size.
 - **Model summary**: how many elements of each type, and how many relationships.
 - **Search elements**: by name, type and properties, 50 at a time.
 - **Get element**: one element in full, with what it is inside, what it contains, and its relationships, each with its `version` (what a change sends back). A Relation comes with its Identity, Identity Context and its two data lists (`sourceToTargetData`, `targetToSourceData`), when set.
@@ -75,7 +83,7 @@ Model content (names, descriptions, properties) is passed to the agent as data, 
 
 ## What an Admin's agent can read
 
-For an Admin, the agent also gets **Get logs** (`get_logs`): what the app's server logged, as on [Admin → Logs](admin.md#logs). Other roles' agents don't get it, and the app refuses it for them even if an agent asks.
+For an Admin, the agent gets **Get logs** (`get_logs`): what the app's server logged, as on [Admin → Logs](admin.md#logs). Other roles' agents don't get it, and the app refuses it for them even if an agent asks.
 
 - `from` and `to`: the first and last day, as `YYYY-MM-DD`, in UTC. Both are today (in UTC) when left out. At most 31 days.
 - `level` (optional): only entries at this level or above: `trace`, `debug`, `info`, `warn`, `error` or `fatal`.
@@ -84,7 +92,7 @@ It returns the newest 1,000 entries at most, newest first, each with its `time` 
 
 ## What the agent can change
 
-For a Modeller or an Admin, the agent also gets four tools that change a model. A Viewer's agent doesn't get them, and the app refuses them for a Viewer even if an agent asks.
+For a Modeller, the agent also gets four tools that change a model. Other roles' agents don't get them, and the app refuses them even if an agent asks.
 
 - **Create element**: adds one element, with its type, name, description and properties.
 - **Update element**: changes one element's name, type, description or properties. Only what it sends changes.
@@ -109,7 +117,7 @@ A connection has no fixed end. It ends when:
 
 - you or an Admin **disconnect** it,
 - it is **unused for 30 days** (each time the agent renews its access, the 30 days start again), or
-- **your access changes** at your sign-in provider: the app checks your roles there again about every 5 minutes while the agent is used. If you no longer have a role, or the provider no longer accepts your sign-in, the connection ends. If your role changes, the agent gets the new role.
+- **your access changes** at your sign-in provider: the app checks your roles there again about every 5 minutes while the agent is used. If you no longer have a role, or the provider no longer accepts your sign-in, the connection ends. If your roles change, the agent gets the tools of the new ones.
 
 When you click **Allow**, your browser goes through your sign-in provider once more, usually without a page of its own, so the app can check your roles later. If the provider can't be reached, the agent keeps the roles last checked for up to an hour, then waits until the provider answers again.
 
@@ -128,7 +136,7 @@ When you click **Allow**, your browser goes through your sign-in provider once m
 For Admins of SimpleArchitecture and of Microsoft Entra ID. An agent that runs on its own, such as a workflow in an automation tool, can call the MCP address with an identity of its own in Entra ID: a **Microsoft Entra Agent ID** (an agent identity), or any other service principal that uses the client credentials grant. No person signs in or allows it.
 
 - It works whenever people sign in to SimpleArchitecture with Entra ID: the issuer (`OIDC_ISSUER`, or the one under **Admin → Users & SSO**) is `https://login.microsoftonline.com/<tenant id>/v2.0` (or a national cloud's sign-in address). There is no setting to turn on. With another sign-in provider, or with local users, such tokens are refused.
-- An agent gets the **Viewer** or **Modeller** role at most. The Admin app role counts as Modeller, so an autonomous agent never gets `get_logs` or other Admin rights.
+- Only the **Viewer** and **Modeller** app roles count: Viewer reads the models, and Modeller reads and changes them. The Admin app role gives an agent nothing, so an agent with only that role is refused, and an autonomous agent never gets `get_logs` or other Admin rights.
 - Its changes are recorded with the agent itself as the actor: its name in Entra ID followed by "(agent)", and its object id.
 - Agents acting for a signed-in person (the on-behalf-of flow) don't use this: they connect as described above, with the person's own sign-in.
 
@@ -195,11 +203,12 @@ Only the user's browser opens `/oauth/authorize` and the sign-in pages. If you d
 ## If something goes wrong
 
 - **"This request isn't valid"**: the request expired (after 10 minutes), was already used, came from an agent the app doesn't know, or wasn't one the app accepts. Connect again from the agent. If Claude Code keeps showing this page, choose **Clear authentication** for the server in `/mcp` (or run `claude mcp logout simplearchitecture`) and connect again.
-- **The agent says it can't change the model**: your role is Viewer. The app checks your role again about every 5 minutes, so once you have the Modeller role, the agent can change the model within a few minutes, without connecting again. Some agents read the list of tools only when they connect: if yours doesn't offer the change tools then, disconnect and connect again. A connection made before version 0.77.0 keeps the role you had when you allowed it: connect again.
-- **"You can't connect an AI agent yet"**: you have no role in SimpleArchitecture. Ask an administrator for the Viewer role or higher.
+- **The agent says it can't change the model**: you don't have the Modeller role. The app checks your roles again about every 5 minutes, so once you have the Modeller role, the agent can change the model within a few minutes, without connecting again. Some agents read the list of tools only when they connect: if yours doesn't offer the change tools then, disconnect and connect again. A connection made before version 0.77.0 keeps the roles you had when you allowed it: connect again.
+- **The agent finds no tools for the models**: you have the Admin role only. Ask an administrator for the Viewer or Modeller role, or tick it for yourself under **Admin → Users & SSO** when the app keeps its own users.
+- **"You can't connect an AI agent yet"**: you have no role in SimpleArchitecture. Ask an administrator to give you the Viewer, Modeller or Admin role.
 - **The agent says it isn't authorised or needs to sign in again**: the connection was unused for 30 days, your access changed, it was disconnected, or (for an older connection) its end date passed. Connect again.
 - **The agent says the service is unavailable**: the app can't reach your sign-in provider to check your access, and the last check is more than an hour old. Try again later.
 - **An autonomous agent gets `401`**: its token isn't a v2.0 access token for SimpleArchitecture (check `requestedAccessTokenVersion` and the scope `api://<client id>/.default`), it is a token for a person, the agent is disabled or deleted in Entra ID, or people don't sign in with Entra ID.
-- **An autonomous agent gets `403`**: it has no Viewer or Modeller app role (or the role doesn't allow applications), or an Admin blocked it.
+- **An autonomous agent gets `403`**: it has no Viewer or Modeller app role (Admin alone isn't enough, or the role doesn't allow applications), or an Admin blocked it.
 - **An autonomous agent gets `503`**: the app can't ask Microsoft Graph about it. **Admin → Logs** names the reason; usually the Application.Read.All permission or its admin consent is missing.
 - **claude.ai says it couldn't reach the server, or the sign-in never starts**: Anthropic's servers can't reach the app. Check that the paths above are open to `160.79.104.0/21`.

@@ -2,17 +2,19 @@
 
 For everyone with a role: how to find your way around SimpleArchitecture, open a model and find an element.
 
-## Signing in and your role
+## Signing in and your roles
 
-You sign in with your organisation's usual sign-in. SimpleArchitecture keeps no passwords of its own, unless your team runs it without a sign-in provider: then you sign in with your email address and a password an Admin gave you, choose your own password the first time, and can change it from the account menu (**Change password**). What you can do depends on your role, which your organisation gives you at its sign-in provider:
+You sign in with your organisation's usual sign-in. SimpleArchitecture keeps no passwords of its own, unless your team runs it without a sign-in provider: then you sign in with your email address and a password an Admin gave you, choose your own password the first time, and can change it from the account menu (**Change password**). What you can do depends on your roles, which your organisation gives you at its sign-in provider, or an Admin in the app:
 
-| Role     | Spaces                    | What you can do                                                |
-| -------- | ------------------------- | -------------------------------------------------------------- |
-| Viewer   | Viewing                   | Read every model and view                                      |
-| Modeller | Viewing, Modelling        | Also change elements, relationships and views                  |
-| Admin    | Viewing, Modelling, Admin | Also import, export and delete models, and run the Admin pages |
+| Role     | Spaces    | What you can do                                                   |
+| -------- | --------- | ----------------------------------------------------------------- |
+| Viewer   | Viewing   | Read every model and view                                         |
+| Modeller | Modelling | Read every model, and change elements, relationships and views    |
+| Admin    | Admin     | Create, import, export and delete models, and run the Admin pages |
 
-Each role includes the ones above it. Without one of these roles you can't use the app; ask your administrator. The account menu (your name, top right) shows your roles and your access to each space.
+Each role opens its own space only, and you can have several. The header shows the spaces you have. Without one of these roles you can't use the app; ask your administrator. The account menu (your name, top right) shows your roles and your access to each space.
+
+A link to a model someone sends you may be to a space you don't have. If you have the other of Viewing and Modelling, the page offers the same place there: **Open in Modelling** or **Open in Viewing**.
 
 You are signed out after 30 minutes without using the app, or 8 hours after you signed in.
 
