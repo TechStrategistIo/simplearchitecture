@@ -2,7 +2,7 @@ import type { Role } from './auth.js';
 
 /**
  * How people sign in: `oidc` with the organisation's OpenID Connect provider, or `local` with a
- * user name and password kept by the app (OIDC_ENABLED=false).
+ * user name and password kept by the app (the default without provider settings).
  */
 export type SignInMethod = 'oidc' | 'local';
 
@@ -62,14 +62,24 @@ export interface LocalUserResult {
   user: LocalUser;
 }
 
-/** `POST /api/users`: the password is a first one, which the user changes at their first sign-in. */
+/** `POST /api/users`: the app makes the first password (see NewLocalUserResult). */
 export interface NewLocalUserRequest {
   userName: string;
   name: string;
   email?: string | null;
   role: Role;
+}
+
+/**
+ * A random first password, in the answer to the Admin's request only: the app keeps just its hash,
+ * and the user chooses their own at their next sign-in.
+ */
+export interface FirstPasswordResult {
   password: string;
 }
+
+/** The answer to `POST /api/users`: the new user, and their first password this once. */
+export interface NewLocalUserResult extends LocalUserResult, FirstPasswordResult {}
 
 /** `PATCH /api/users/:id`: only the fields sent change. */
 export interface UpdateLocalUserRequest {
@@ -77,11 +87,6 @@ export interface UpdateLocalUserRequest {
   email?: string | null;
   role?: Role;
   disabled?: boolean;
-}
-
-/** `POST /api/users/:id/password`: a new first password; the user changes it at sign-in. */
-export interface ResetPasswordRequest {
-  password: string;
 }
 
 /** `POST /api/me/password`: a signed-in local user changes their own password. */
@@ -92,15 +97,20 @@ export interface ChangePasswordRequest {
 
 /**
  * `POST /auth/local/login`. `newPassword` is sent only when the answer asked for one: the first
- * sign-in of a new user, or after a reset.
+ * sign-in of a new user, or after a reset. `email` goes with it when the answer said
+ * `emailRequired`.
  */
 export interface LocalSignInRequest {
   userName: string;
   password: string;
   newPassword?: string;
+  email?: string;
 }
 
 export type LocalSignInResult =
   | { result: 'signed-in' }
-  /** The password was right, and a new one must be chosen before the user is signed in. */
-  | { result: 'password-change-required' };
+  /**
+   * The password was right, and a new one must be chosen before the user is signed in. An Admin
+   * without an email address must give one too (`emailRequired`).
+   */
+  | { result: 'password-change-required'; emailRequired: boolean };

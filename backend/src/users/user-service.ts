@@ -15,20 +15,21 @@ import { codeOf, type Db, type Queryable } from '../db/db.js';
 import type { RoleSource } from '../mcp-auth/oauth-service.js';
 import {
   defaultPasswordCost,
+  generatePassword,
   hashPassword,
   verifyPassword,
   type PasswordCost,
 } from './password.js';
 
 /**
- * Local users, for teams that sign in without an OpenID Connect provider (OIDC_ENABLED=false).
+ * Local users, for teams that sign in without an OpenID Connect provider: the default.
  * The REST routes, the local sign-in and the MCP connections all go through this service.
  */
 
 /** Wrong passwords in a row before the account locks, and for how long. */
 export const maxFailedAttempts = 5;
 export const lockMinutes = 15;
-/** The user the app creates when there are none, with LOCAL_ADMIN_PASSWORD as its first password. */
+/** The user the app creates when there are none, with INITIAL_ADMIN_PASSWORD as its first password. */
 export const defaultAdminUserName = 'admin';
 const defaultAdminName = 'Administrator';
 
@@ -43,7 +44,7 @@ export class UserRequestError extends Error {
   }
 }
 
-/** Local sign-in can't start: there are no users and no usable LOCAL_ADMIN_PASSWORD. */
+/** Local sign-in can't start: there are no users and no usable INITIAL_ADMIN_PASSWORD. */
 export class LocalSetupError extends Error {
   override name = 'LocalSetupError';
 }
@@ -55,9 +56,9 @@ export interface SessionEnder {
 
 export type SignInOutcome =
   | { kind: 'signed-in'; user: SessionUser }
-  /** The password was right; a new one must be chosen first. */
-  | { kind: 'change-required' }
-  | { kind: 'new-password-refused'; message: string }
+  /** The password was right; a new one must be chosen first, and `emailRequired` one given. */
+  | { kind: 'change-required'; emailRequired: boolean }
+  | { kind: 'setup-refused'; message: string }
   /** Unknown user, wrong password, disabled or locked: all look the same to the caller. */
   | { kind: 'refused' };
 
@@ -103,17 +104,12 @@ const nameSchema = z
     maxDisplayNameLength,
     `The name can have at most ${String(maxDisplayNameLength)} characters.`,
   );
+const emailAddress = (error: string) => z.email(error).max(254, 'The email address is too long.');
 const emailSchema = z
   .union([z.string(), z.null()], { error: 'Enter a valid email address, or leave it empty.' })
   .transform((value) => (value === null || value.trim() === '' ? null : value.trim()))
-  .pipe(
-    z.union([
-      z.null(),
-      z
-        .email('Enter a valid email address, or leave it empty.')
-        .max(254, 'The email address is too long.'),
-    ]),
-  );
+  .pipe(z.union([z.null(), emailAddress('Enter a valid email address, or leave it empty.')]));
+const ownEmailSchema = z.string().trim().pipe(emailAddress('Enter a valid email address.'));
 const roleSchema = z.enum(roles, { error: 'Choose the role: Admin, Modeller or Viewer.' });
 const passwordSchema = z
   .string({ error: 'Enter a password.' })
@@ -124,7 +120,6 @@ const newUserSchema = z.strictObject({
   name: nameSchema,
   email: emailSchema.optional(),
   role: roleSchema,
-  password: passwordSchema,
 });
 const updateSchema = z
   .strictObject({
@@ -134,7 +129,10 @@ const updateSchema = z
     disabled: z.boolean({ error: 'disabled must be true or false.' }).optional(),
   })
   .refine((change) => Object.keys(change).length > 0, 'Send at least one field to change.');
-const resetSchema = z.strictObject({ password: passwordSchema });
+
+// A reset takes no fields. A tab from before the app made the passwords still sends one: refused,
+// so nobody passes on a password that was never set.
+const resetSchema = z.strictObject({}).nullish();
 
 function parsed<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body);
@@ -155,6 +153,14 @@ function roleOf(row: UserRow): Role {
 
 function sessionUserOf(row: UserRow): SessionUser {
   return { id: row.id, name: row.display_name, email: row.email, roles: [roleOf(row)] };
+}
+
+/**
+ * Whether a first sign-in must also give an email address: an Admin's without one, as the `admin`
+ * the app creates is. An Admin's account can then always be traced to a person.
+ */
+function needsEmail(row: UserRow): boolean {
+  return row.email === null && roleOf(row) === 'Admin';
 }
 
 export class LocalUserService {
@@ -203,11 +209,11 @@ export class LocalUserService {
     if ((row?.count ?? 0) > 0) return 'exists';
     if (initialPassword === undefined) {
       throw new LocalSetupError(
-        'Local sign-in has no users yet. Set LOCAL_ADMIN_PASSWORD to the first password of the user "admin" and start again.',
+        'Local sign-in has no users yet. Set INITIAL_ADMIN_PASSWORD to the first password of the user "admin" and start again.',
       );
     }
     const problem = passwordProblem(initialPassword, defaultAdminUserName);
-    if (problem !== undefined) throw new LocalSetupError(`LOCAL_ADMIN_PASSWORD: ${problem}`);
+    if (problem !== undefined) throw new LocalSetupError(`INITIAL_ADMIN_PASSWORD: ${problem}`);
     // Another instance may be doing the same: the first one wins, the other changes nothing.
     await this.#db.query(
       `insert into local_users (id, user_name, display_name, email, role, password_hash, must_change_password)
@@ -245,11 +251,14 @@ export class LocalUserService {
     return row;
   }
 
-  /** An Admin adds a user, with a first password they change at their first sign-in. */
-  async create(body: unknown): Promise<LocalUser> {
+  /**
+   * An Admin adds a user, with a random first password the user changes at their first sign-in.
+   * The password is returned here once, for the Admin to pass on, and kept only as a hash.
+   */
+  async create(body: unknown): Promise<{ user: LocalUser; password: string }> {
     const input = parsed(newUserSchema, body);
-    checkPassword(input.password, input.userName);
-    const hash = await hashPassword(input.password, this.#cost);
+    const password = generatePassword();
+    const hash = await hashPassword(password, this.#cost);
     try {
       const [row] = await this.#db.query<UserRow>(
         `insert into local_users (id, user_name, display_name, email, role, password_hash, must_change_password)
@@ -258,7 +267,7 @@ export class LocalUserService {
         [randomUUID(), input.userName, input.name, input.email ?? null, input.role, hash],
       );
       if (row === undefined) throw new Error('insert returned no row');
-      return this.#toLocalUser(row);
+      return { user: this.#toLocalUser(row), password };
     } catch (error) {
       if (codeOf(error) === '23505') {
         throw new UserRequestError(409, 'There is already a user with this user name.');
@@ -320,14 +329,17 @@ export class LocalUserService {
     return this.#toLocalUser(row);
   }
 
-  /** An Admin sets a new first password, which the user changes at their next sign-in. */
-  async resetPassword(id: string, body: unknown, actorId: string): Promise<void> {
-    const { password } = parsed(resetSchema, body);
+  /**
+   * An Admin gives a user a new random first password, which the user changes at their next
+   * sign-in. Returned once, as for a new user.
+   */
+  async resetPassword(id: string, body: unknown, actorId: string): Promise<string> {
+    parsed(resetSchema, body);
     if (id === actorId) {
       throw new UserRequestError(409, 'Change your own password from the account menu.');
     }
-    const current = await this.#get(this.#db, id);
-    checkPassword(password, current.user_name);
+    await this.#get(this.#db, id);
+    const password = generatePassword();
     const hash = await hashPassword(password, this.#cost);
     const updated = await this.#db.query<{ id: string }>(
       `update local_users
@@ -339,6 +351,7 @@ export class LocalUserService {
     );
     if (updated.length === 0) throw new UserRequestError(404, 'This user no longer exists.');
     await this.#sessions.destroyForUser(id);
+    return password;
   }
 
   /** An Admin removes a user. Their models and changes keep the name they were made under. */
@@ -366,13 +379,15 @@ export class LocalUserService {
   /**
    * Checks a user name and password. A wrong password counts towards the lock; the account locks
    * for `lockMinutes` after `maxFailedAttempts` in a row. A user who must choose a new password
-   * is signed in only together with a good `newPassword`.
+   * is signed in only together with a good `newPassword`, and an Admin without an email address
+   * only together with a valid `email`.
    */
   async signIn(
     userName: string,
     password: string,
-    newPassword: string | undefined,
+    setup: { newPassword?: string | undefined; email?: string | undefined } = {},
   ): Promise<SignInOutcome> {
+    const { newPassword } = setup;
     const key = userNameKey(userName);
     const [row] =
       key === '' || key.length > maxUserNameLength
@@ -397,19 +412,33 @@ export class LocalUserService {
       return { kind: 'refused' };
     }
     if (row.must_change_password) {
-      if (newPassword === undefined) return { kind: 'change-required' };
+      const emailRequired = needsEmail(row);
+      if (newPassword === undefined) return { kind: 'change-required', emailRequired };
       const problem =
         passwordProblem(newPassword, row.user_name) ??
         (newPassword === password ? 'Choose a password other than the current one.' : undefined);
-      if (problem !== undefined) return { kind: 'new-password-refused', message: problem };
+      if (problem !== undefined) return { kind: 'setup-refused', message: problem };
+      let email = row.email;
+      if (emailRequired) {
+        const given = ownEmailSchema.safeParse(setup.email ?? '');
+        if (!given.success) {
+          return {
+            kind: 'setup-refused',
+            message: given.error.issues[0]?.message ?? 'Enter a valid email address.',
+          };
+        }
+        email = given.data;
+      }
       await this.#db.query(
         `update local_users
-         set password_hash = $2, must_change_password = false, failed_attempts = 0,
+         set password_hash = $2, email = $3, must_change_password = false, failed_attempts = 0,
              locked_until = null, updated_at = now()
          where id = $1::uuid`,
-        [row.id, await hashPassword(newPassword, this.#cost)],
+        [row.id, await hashPassword(newPassword, this.#cost), email],
       );
-    } else if (row.failed_attempts > 0 || row.locked_until !== null) {
+      return { kind: 'signed-in', user: sessionUserOf({ ...row, email }) };
+    }
+    if (row.failed_attempts > 0 || row.locked_until !== null) {
       await this.#db.query(
         'update local_users set failed_attempts = 0, locked_until = null where id = $1::uuid',
         [row.id],

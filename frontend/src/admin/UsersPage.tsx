@@ -1,20 +1,11 @@
 import {
   maxDisplayNameLength,
   maxUserNameLength,
-  minPasswordLength,
-  passwordProblem,
   roles,
   type LocalUser,
   type Role,
 } from '@simplearchitecture/shared';
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type SyntheticEvent,
-  type RefObject,
-} from 'react';
+import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import {
   ApiRequestError,
   createLocalUser,
@@ -30,9 +21,9 @@ import { Modal } from '../modelling/dialogs';
 import { AdminNav } from './AdminNav';
 
 /**
- * Admin → Users, with local users only (OIDC_ENABLED=false): who can sign in, with which role. An
- * Admin adds a user with a first password, which the user changes at their first sign-in; changes
- * their name, email, role or whether they can sign in; sets a new first password; or removes them.
+ * Admin → Users, with local users only: who can sign in, with which role. An Admin adds a user and
+ * gets a random first password to pass on, which the user changes at their first sign-in; changes
+ * their name, email, role or whether they can sign in; gives a new first password; or removes them.
  * The server keeps at least one enabled Admin.
  */
 
@@ -41,7 +32,8 @@ type Load = { status: 'loading' } | { status: 'ready'; users: LocalUser[] } | { 
 type Open =
   | { kind: 'add' }
   | { kind: 'edit'; user: LocalUser }
-  | { kind: 'password'; user: LocalUser }
+  | { kind: 'reset'; user: LocalUser }
+  | { kind: 'first-password'; user: LocalUser; password: string }
   | { kind: 'remove'; user: LocalUser };
 
 /** What each role lets the user do. Roles add up: an Admin can also do all a Modeller can. */
@@ -70,47 +62,6 @@ function statusOf(user: LocalUser): string {
   return 'Active';
 }
 
-function PasswordField({
-  id,
-  label,
-  value,
-  onChange,
-  readOnly,
-  inputRef,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  readOnly: boolean;
-  inputRef?: RefObject<HTMLInputElement | null>;
-}) {
-  return (
-    <div className="field">
-      <label htmlFor={id}>
-        {label} <span className="req">Required</span>
-      </label>
-      <input
-        ref={inputRef}
-        id={id}
-        type="password"
-        autoComplete="new-password"
-        aria-required="true"
-        aria-describedby={`${id}-hint`}
-        value={value}
-        readOnly={readOnly}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-      />
-      <p className="hint" id={`${id}-hint`}>
-        At least {minPasswordLength} characters. Give it to the user in person or by phone; they
-        choose their own at their first sign-in.
-      </p>
-    </div>
-  );
-}
-
 function UserDialog({
   user,
   onCancel,
@@ -119,7 +70,8 @@ function UserDialog({
   /** Undefined: a new user. */
   user?: LocalUser;
   onCancel: () => void;
-  onSaved: (user: LocalUser) => void;
+  /** `password`: a new user's first one. */
+  onSaved: (user: LocalUser, password?: string) => void;
 }) {
   const editing = user !== undefined;
   const [name, setName] = useState(user?.name ?? '');
@@ -127,7 +79,6 @@ function UserDialog({
   const [email, setEmail] = useState(user?.email ?? '');
   const [role, setRole] = useState<Role>(user?.role ?? 'Viewer');
   const [enabled, setEnabled] = useState(!(user?.disabled ?? false));
-  const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const first = useRef<HTMLInputElement>(null);
@@ -139,13 +90,6 @@ function UserDialog({
       setError('Enter a name and a user name.');
       return;
     }
-    if (!editing) {
-      const problem = passwordProblem(password, userName);
-      if (problem !== undefined) {
-        setError(problem);
-        return;
-      }
-    }
     setSaving(true);
     setError(null);
     const call = editing
@@ -154,15 +98,18 @@ function UserDialog({
           email: email.trim() === '' ? null : email,
           role,
           disabled: !enabled,
+        }).then((saved) => {
+          onSaved(saved);
         })
       : createLocalUser({
           name,
           userName,
           email: email.trim() === '' ? null : email,
           role,
-          password,
+        }).then((added) => {
+          onSaved(added.user, added.password);
         });
-    call.then(onSaved).catch((failure: unknown) => {
+    call.catch((failure: unknown) => {
       setError(message(failure, "Couldn't save. Try again."));
       setSaving(false);
     });
@@ -183,7 +130,7 @@ function UserDialog({
           <p id="user-text">
             {editing
               ? 'A new role, or turning sign-in off, signs the user out at once.'
-              : 'The user signs in with the user name and this first password, then chooses their own.'}
+              : 'You get a random first password to pass on. The user chooses their own at their first sign-in.'}
           </p>
           {error !== null && (
             <p className="alert" role="alert">
@@ -265,7 +212,7 @@ function UserDialog({
               {roleWords[role]}.
             </p>
           </div>
-          {editing ? (
+          {editing && (
             <div className="field">
               <label className="radio-row" htmlFor="user-enabled">
                 <input
@@ -280,14 +227,6 @@ function UserDialog({
                 Can sign in
               </label>
             </div>
-          ) : (
-            <PasswordField
-              id="user-password"
-              label="First password"
-              value={password}
-              onChange={setPassword}
-              readOnly={saving}
-            />
           )}
         </div>
         <div className="row">
@@ -310,84 +249,79 @@ function UserDialog({
   );
 }
 
-function PasswordDialog({
+/**
+ * The first password the server made, shown this once: the Admin passes it on, and the user chooses
+ * their own at their next sign-in.
+ */
+function FirstPasswordDialog({
   user,
-  onCancel,
-  onDone,
+  password,
+  onClose,
 }: {
   user: LocalUser;
-  onCancel: () => void;
-  onDone: () => void;
+  password: string;
+  onClose: () => void;
 }) {
-  const [password, setPassword] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const first = useRef<HTMLInputElement>(null);
-
-  const save = (event: SyntheticEvent) => {
-    event.preventDefault();
-    if (saving) return;
-    const problem = passwordProblem(password, user.userName);
-    if (problem !== undefined) {
-      setError(problem);
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    resetLocalUserPassword(user.id, { password })
-      .then(onDone)
-      .catch((failure: unknown) => {
-        setError(message(failure, "Couldn't set the password. Try again."));
-        setSaving(false);
-      });
-  };
-
+  const [status, setStatus] = useState('');
+  const field = useRef<HTMLInputElement>(null);
   return (
     <Modal
-      id="reset"
+      id="first-password"
       className="property-dialog"
-      onCancel={onCancel}
-      busy={saving}
-      initialFocus={first}
-      describedBy="reset-text"
+      onCancel={onClose}
+      busy={false}
+      initialFocus={field}
+      describedBy="first-password-text"
     >
-      <form className="d-form" noValidate aria-busy={saving || undefined} onSubmit={save}>
+      <div className="d-form">
         <div className="property-dialog-body">
-          <h2 id="reset-title">New password for {user.name}</h2>
-          <p id="reset-text">
-            Signs {user.name} out and unlocks the account. They choose their own password at their
-            next sign-in.
+          <h2 id="first-password-title">First password for {user.name}</h2>
+          <p id="first-password-text">
+            Give it to them in person or by phone. They sign in as <b>{user.userName}</b> and then
+            choose their own. It isn&apos;t shown again.
           </p>
-          {error !== null && (
-            <p className="alert" role="alert">
-              {error}
-            </p>
-          )}
-          <PasswordField
-            id="reset-password"
-            label="First password"
-            value={password}
-            onChange={setPassword}
-            readOnly={saving}
-            inputRef={first}
-          />
+          <div className="address-row">
+            <input
+              ref={field}
+              className="address-field"
+              type="text"
+              readOnly
+              autoComplete="off"
+              spellCheck={false}
+              value={password}
+              aria-label="First password"
+              onFocus={(event) => {
+                event.currentTarget.select();
+              }}
+            />
+            <button
+              className="btn"
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(password).then(
+                  () => {
+                    setStatus('Password copied');
+                  },
+                  () => {
+                    setStatus("Couldn't copy. Select the password and copy it.");
+                  },
+                );
+              }}
+            >
+              <Icon name="copy" size="sm" />
+              Copy
+            </button>
+          </div>
+          <p className="hint" role="status">
+            {status}
+          </p>
         </div>
         <div className="row">
-          <button
-            className="btn"
-            type="button"
-            aria-disabled={saving || undefined}
-            onClick={() => {
-              if (!saving) onCancel();
-            }}
-          >
-            Cancel
-          </button>
-          <button type="submit" className="btn primary" aria-disabled={saving || undefined}>
-            {saving ? 'Setting…' : 'Set password'}
+          <button className="btn primary" type="button" onClick={onClose}>
+            Done
           </button>
         </div>
-      </form>
+      </div>
     </Modal>
   );
 }
@@ -396,8 +330,9 @@ export function UsersPage() {
   usePageTitle('Users – Admin');
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [open, setOpen] = useState<Open | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  // The remove and new-password confirmations: one is open at a time.
+  const [confirming, setConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [status, setStatus] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -429,17 +364,33 @@ export function UsersPage() {
   };
 
   const remove = (user: LocalUser) => {
-    setRemoving(true);
-    setRemoveError(null);
+    setConfirming(true);
+    setConfirmError(null);
     removeLocalUser(user.id)
       .then(() => {
         done(`${user.name} is removed.`);
       })
       .catch((failure: unknown) => {
-        setRemoveError(message(failure, "Couldn't remove the user. Try again."));
+        setConfirmError(message(failure, "Couldn't remove the user. Try again."));
       })
       .finally(() => {
-        setRemoving(false);
+        setConfirming(false);
+      });
+  };
+
+  const resetPassword = (user: LocalUser) => {
+    setConfirming(true);
+    setConfirmError(null);
+    resetLocalUserPassword(user.id)
+      .then((password) => {
+        setOpen({ kind: 'first-password', user, password });
+        reload();
+      })
+      .catch((failure: unknown) => {
+        setConfirmError(message(failure, "Couldn't set a new password. Try again."));
+      })
+      .finally(() => {
+        setConfirming(false);
       });
   };
 
@@ -541,7 +492,8 @@ export function UsersPage() {
                         aria-label={`New password for ${user.name}`}
                         title={`New password for ${user.name}`}
                         onClick={() => {
-                          setOpen({ kind: 'password', user });
+                          setConfirmError(null);
+                          setOpen({ kind: 'reset', user });
                         }}
                       >
                         <Icon name="lock" />
@@ -552,7 +504,7 @@ export function UsersPage() {
                         aria-label={`Remove ${user.name}`}
                         title={`Remove ${user.name}`}
                         onClick={() => {
-                          setRemoveError(null);
+                          setConfirmError(null);
                           setOpen({ kind: 'remove', user });
                         }}
                       >
@@ -571,8 +523,11 @@ export function UsersPage() {
             onCancel={() => {
               setOpen(null);
             }}
-            onSaved={(user) => {
-              done(`${user.name} is added.`);
+            onSaved={(user, password) => {
+              if (password === undefined) return;
+              setOpen({ kind: 'first-password', user, password });
+              setStatus(`${user.name} is added.`);
+              reload();
             }}
           />
         )}
@@ -587,14 +542,29 @@ export function UsersPage() {
             }}
           />
         )}
-        {open?.kind === 'password' && (
-          <PasswordDialog
-            user={open.user}
+        {open?.kind === 'reset' && (
+          <ConfirmDialog
+            title={`New password for ${open.user.name}?`}
+            description="They are signed out and the account is unlocked. You get a new random first password to pass on, and they choose their own at their next sign-in."
+            confirmLabel="Set new password"
+            busyLabel="Setting…"
+            busy={confirming}
+            error={confirmError}
             onCancel={() => {
               setOpen(null);
             }}
-            onDone={() => {
-              done(`${open.user.name} has a new password.`);
+            onConfirm={() => {
+              resetPassword(open.user);
+            }}
+          />
+        )}
+        {open?.kind === 'first-password' && (
+          <FirstPasswordDialog
+            user={open.user}
+            password={open.password}
+            onClose={() => {
+              setOpen(null);
+              heading.current?.focus();
             }}
           />
         )}
@@ -604,8 +574,8 @@ export function UsersPage() {
             description="They are signed out and can't sign in again. Models and changes keep the name they were made under."
             confirmLabel="Remove user"
             busyLabel="Removing…"
-            busy={removing}
-            error={removeError}
+            busy={confirming}
+            error={confirmError}
             onCancel={() => {
               setOpen(null);
             }}

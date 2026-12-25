@@ -12,7 +12,7 @@ import { safeReturnPath } from './return-to.js';
 import type { SessionStore } from './sessions.js';
 
 /**
- * Sign-in with a user name and password the app keeps (OIDC_ENABLED=false). The web app shows the
+ * Sign-in with a user name and password the app keeps: local users. The web app shows the
  * form and posts it here as JSON; the session is the same server-side session as with a provider.
  */
 
@@ -27,6 +27,7 @@ const signInSchema = z.strictObject({
   userName: z.string().max(1000),
   password: z.string().max(1000),
   newPassword: z.string().max(1000).optional(),
+  email: z.string().max(1000).optional(),
 });
 
 export interface LocalSignInDependencies {
@@ -81,16 +82,16 @@ export function localSignInRoutes(deps: LocalSignInDependencies): FastifyPluginA
         if (!body.success) {
           return reply.code(400).send(errorBody(400, 'Send the user name and password.'));
         }
-        const { userName, password, newPassword } = body.data;
-        const outcome = await users.signIn(userName, password, newPassword);
+        const { userName, password, newPassword, email } = body.data;
+        const outcome = await users.signIn(userName, password, { newPassword, email });
         switch (outcome.kind) {
           case 'refused':
             // Never the user name: someone may have typed their password into it.
             request.log.warn('local sign-in refused');
             return reply.code(401).send(errorBody(401, signInRefusedMessage));
           case 'change-required':
-            return { result: 'password-change-required' };
-          case 'new-password-refused':
+            return { result: 'password-change-required', emailRequired: outcome.emailRequired };
+          case 'setup-refused':
             return reply.code(422).send(errorBody(422, outcome.message));
           case 'signed-in': {
             // Session fixation defence: drop any session the browser brought, then a fresh id.

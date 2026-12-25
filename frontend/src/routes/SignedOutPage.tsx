@@ -11,21 +11,25 @@ function reloadSignedIn(): void {
 }
 
 /**
- * The form for local users (OIDC_ENABLED=false): user name and password, then, on a first
- * sign-in or after a reset, a new password typed twice.
+ * The form for local users: user name and password, then, on a first sign-in or after a reset, a
+ * new password typed twice, and an email address for an Admin who has none yet.
  */
 function LocalSignInForm({ onSignedIn }: { onSignedIn: () => void }) {
   const [userName, setUserName] = useState('');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [repeat, setRepeat] = useState('');
+  const [email, setEmail] = useState('');
+  const [emailRequired, setEmailRequired] = useState(false);
   const [step, setStep] = useState<'sign-in' | 'new-password'>('sign-in');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
   const newPasswordInput = useRef<HTMLInputElement>(null);
 
+  // The first field of the second step.
   useEffect(() => {
-    if (step === 'new-password') newPasswordInput.current?.focus();
+    if (step === 'new-password') (emailInput.current ?? newPasswordInput.current)?.focus();
   }, [step]);
 
   const submit = (event: SyntheticEvent) => {
@@ -36,6 +40,11 @@ function LocalSignInForm({ onSignedIn }: { onSignedIn: () => void }) {
       return;
     }
     if (step === 'new-password') {
+      // Whether it is a valid address is the server's to say; the browser's own check comes first.
+      if (emailRequired && (email.trim() === '' || emailInput.current?.validity.valid === false)) {
+        setError('Enter a valid email address.');
+        return;
+      }
       const problem = passwordProblem(newPassword, userName);
       if (problem !== undefined) {
         setError(problem);
@@ -52,12 +61,14 @@ function LocalSignInForm({ onSignedIn }: { onSignedIn: () => void }) {
       userName,
       password,
       ...(step === 'new-password' ? { newPassword } : {}),
+      ...(step === 'new-password' && emailRequired ? { email } : {}),
     })
-      .then((result) => {
-        if (result === 'signed-in') {
+      .then((answer) => {
+        if (answer.result === 'signed-in') {
           onSignedIn();
           return;
         }
+        setEmailRequired(answer.emailRequired);
         setStep('new-password');
         setBusy(false);
       })
@@ -118,8 +129,8 @@ function LocalSignInForm({ onSignedIn }: { onSignedIn: () => void }) {
       ) : (
         <>
           <p id="new-password-text">
-            Choose a new password for <b>{userName.trim()}</b>: at least 12 characters. A few words
-            together make a good one.
+            {emailRequired ? 'Enter your email address and choose' : 'Choose'} a new password for{' '}
+            <b>{userName.trim()}</b>: at least 12 characters. A few words together make a good one.
           </p>
           {/* For password managers: the account the new password is for. */}
           <input
@@ -132,6 +143,24 @@ function LocalSignInForm({ onSignedIn }: { onSignedIn: () => void }) {
             tabIndex={-1}
             aria-hidden="true"
           />
+          {emailRequired && (
+            <div className="field">
+              <label htmlFor="sign-in-email">Email address</label>
+              <input
+                ref={emailInput}
+                id="sign-in-email"
+                type="email"
+                name="email"
+                autoComplete="email"
+                aria-required="true"
+                value={email}
+                readOnly={busy}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                }}
+              />
+            </div>
+          )}
           <div className="field">
             <label htmlFor="sign-in-new-password">New password</label>
             <input

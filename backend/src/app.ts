@@ -347,8 +347,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const timeouts = options.sessionTimeouts ?? defaultSessionTimeouts;
   const sessions = new PostgresSessionStore(db, { timeouts, now, log: app.log });
 
-  // How people sign in: the OpenID Connect provider, or local users (OIDC_ENABLED=false), whose
-  // first user, `admin`, is made here from LOCAL_ADMIN_PASSWORD.
+  // How people sign in: the OpenID Connect provider, or local users (the default without
+  // provider settings), whose first user, `admin`, is made here from INITIAL_ADMIN_PASSWORD.
   let signIn: SignIn;
   if (config.OIDC_ENABLED) {
     const issuer = options.oidcIssuer ?? config.OIDC_ISSUER;
@@ -372,15 +372,17 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
       now,
       ...(options.passwordCost === undefined ? {} : { passwordCost: options.passwordCost }),
     });
-    const setup = await users.ensureDefaultAdmin(config.LOCAL_ADMIN_PASSWORD);
+    // LOCAL_ADMIN_PASSWORD: the setting's older name.
+    const initialPassword = config.INITIAL_ADMIN_PASSWORD ?? config.LOCAL_ADMIN_PASSWORD;
+    const setup = await users.ensureDefaultAdmin(initialPassword);
     if (setup === 'created') {
       app.log.warn(
         { audit: 'default-admin-created' },
-        'local sign-in: created the user "admin" with LOCAL_ADMIN_PASSWORD; its first sign-in chooses a new password',
+        'local sign-in: created the user "admin" with INITIAL_ADMIN_PASSWORD; its first sign-in chooses a new password and gives an email address',
       );
-    } else if (config.LOCAL_ADMIN_PASSWORD !== undefined) {
+    } else if (initialPassword !== undefined) {
       app.log.info(
-        'local sign-in: LOCAL_ADMIN_PASSWORD is not used (there are users) and can be removed',
+        'local sign-in: INITIAL_ADMIN_PASSWORD (or LOCAL_ADMIN_PASSWORD) is not used (there are users) and can be removed',
       );
     }
     signIn = { method: 'local', users };

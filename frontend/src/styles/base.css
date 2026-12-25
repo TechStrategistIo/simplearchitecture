@@ -497,7 +497,7 @@ h4 {
   margin-top: 8px;
 }
 
-/* Local sign-in (OIDC_ENABLED=false): the form in the signed-out card, left-aligned. */
+/* Local sign-in: the form in the signed-out card, left-aligned. */
 .local-sign-in {
   text-align: start;
 }

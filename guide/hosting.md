@@ -7,7 +7,7 @@ For hosts: how to run the SimpleArchitecture image on any container host, such a
 SimpleArchitecture is one container image: the API, which also serves the web app, so everything shares one address. Next to it you need:
 
 - a PostgreSQL database (see [Database](database.md));
-- an OpenID Connect provider for sign-in, or the app's own local users instead (see [Sign-in and roles](sign-in.md));
+- for sign-in, nothing (the app keeps its own local users) or an OpenID Connect provider (see [Sign-in and roles](sign-in.md));
 - an https proxy or ingress in front of the container. The host's own (App Service, Container Apps, a Kubernetes ingress) is fine.
 
 ## Pull the image
@@ -25,29 +25,31 @@ docker pull ghcr.io/TechStrategistIo/simplearchitecture:1.2.3
 
 ## Settings
 
-The image reads **ten settings, all required**. Set them as environment variables on the host. Keep the secrets in the host's secret store, never in the image or a file in it.
+The image needs `APP_DOMAIN`, `DATABASE_URL` and `SESSION_SECRET`, and the settings for one way to sign in. Set them as environment variables on the host. Keep the secrets in the host's secret store, never in the image or a file in it.
 
-| Variable             | Secret | Value                                                                                                                                               |
-| -------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `APP_DOMAIN`         |        | The domain only, such as `architecture.example.com`. The app is always served at `https://<APP_DOMAIN>`                                             |
-| `DATABASE_URL`       | Yes    | `postgres://simplearchitecture:<password>@<server>:5432/simplearchitecture?sslmode=verify-full` (see [Database](database.md))                       |
-| `OIDC_ISSUER`        |        | Your provider's issuer, https, exactly as it names itself                                                                                           |
-| `OIDC_CLIENT_ID`     |        | The client id of the app's registration at your provider                                                                                            |
-| `OIDC_CLIENT_SECRET` | Yes    | Its client secret                                                                                                                                   |
-| `SESSION_SECRET`     | Yes    | At least 32 random characters (`openssl rand -base64 48`), with at least 10 different ones, and not the client secret. A new value signs nobody out |
-| `OIDC_ROLES_CLAIM`   |        | The ID token claim that holds the roles, such as `roles` or `groups`                                                                                |
-| `OIDC_ROLE_ADMIN`    |        | The value in that claim that gives Admin                                                                                                            |
-| `OIDC_ROLE_MODELLER` |        | The value that gives Modeller                                                                                                                       |
-| `OIDC_ROLE_VIEWER`   |        | The value that gives Viewer                                                                                                                         |
+| Variable                 | Secret | Value                                                                                                                                               |
+| ------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_DOMAIN`             |        | The domain only, such as `architecture.example.com`. The app is always served at `https://<APP_DOMAIN>`                                             |
+| `DATABASE_URL`           | Yes    | `postgres://simplearchitecture:<password>@<server>:5432/simplearchitecture?sslmode=verify-full` (see [Database](database.md))                       |
+| `OIDC_ISSUER`            |        | Your provider's issuer, https, exactly as it names itself                                                                                           |
+| `OIDC_CLIENT_ID`         |        | The client id of the app's registration at your provider                                                                                            |
+| `OIDC_CLIENT_SECRET`     | Yes    | Its client secret                                                                                                                                   |
+| `SESSION_SECRET`         | Yes    | At least 32 random characters (`openssl rand -base64 48`), with at least 10 different ones, and not the client secret. A new value signs nobody out |
+| `INITIAL_ADMIN_PASSWORD` | Yes    | With local users: the first password of `admin`, 12 characters or more. For the first start only                                                    |
+| `OIDC_ROLES_CLAIM`       |        | The ID token claim that holds the roles, such as `roles` or `groups`                                                                                |
+| `OIDC_ROLE_ADMIN`        |        | The value in that claim that gives Admin                                                                                                            |
+| `OIDC_ROLE_MODELLER`     |        | The value that gives Modeller                                                                                                                       |
+| `OIDC_ROLE_VIEWER`       |        | The value that gives Viewer                                                                                                                         |
 
-How to get the provider's values is in [Sign-in and roles](sign-in.md), and for Microsoft Entra ID in [Azure examples](azure.md#microsoft-entra-id).
+**Sign-in with local users** is the default, and needs only `INITIAL_ADMIN_PASSWORD` for the first start: 12 characters or more, the first password of the user `admin`. Remove it after the first sign-in. See [Sign-in without a provider](sign-in.md#sign-in-without-a-provider).
 
-If one of the ten is missing or invalid, the container refuses to start. Its log names the settings that are wrong, never their values. Other settings aren't read.
+**Sign-in with your provider** needs all seven `OIDC_*` settings. How to get the provider's values is in [Sign-in and roles](sign-in.md), and for Microsoft Entra ID in [Azure examples](azure.md#microsoft-entra-id).
 
-**Without a provider** (`OIDC_ENABLED=false`, see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)), the image reads `APP_DOMAIN`, `DATABASE_URL`, `SESSION_SECRET` and `OIDC_ENABLED`, all required, and `LOCAL_ADMIN_PASSWORD` (secret) for the first start. The `OIDC_*` settings are not read.
+If a required setting is missing or invalid, the container refuses to start. With any `OIDC_*` setting filled in, all seven are required, so a provider that is half set up never falls back to local users. Its log names the settings that are wrong, never their values. Other settings aren't read.
 
 **Optional settings,** for hosts that need them; a standard host sets none:
 
+- `OIDC_ENABLED`: `false` uses local users even when `OIDC_*` settings are there, and they are then not read; `true` requires the provider.
 - `TRUST_PROXY`: the number of proxies in front of the app, when there is more than one (see [Behind the https proxy](#behind-the-https-proxy)).
 - On Azure Kubernetes Service with Workload Identity: `OIDC_CLIENT_AUTH` and `DATABASE_AUTH`, to run without a client secret or a database password (see [Azure examples](azure.md#azure-kubernetes-service-with-workload-identity)).
 

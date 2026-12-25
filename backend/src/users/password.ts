@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
+import { randomBytes, randomInt, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 
 /**
  * Password hashes with scrypt (Node's own, no extra package). Stored as
@@ -40,6 +40,24 @@ function scryptAsync(password: string, salt: Buffer, cost: PasswordCost): Promis
 /** The same password typed on any device: one Unicode form for the same characters. */
 function normalised(password: string): string {
   return password.normalize('NFC');
+}
+
+// No 0, 1, i, l or o: the password is read out or typed over from a note.
+const generatedCharacters = '23456789abcdefghjkmnpqrstuvwxyz';
+const generatedGroups = 4;
+const generatedGroupLength = 5;
+
+/**
+ * A random first password for a new user or a reset, such as `k7mpx-4wq2e-9ahtn-c3vry`: 20
+ * characters from 31, so about 99 bits.
+ */
+export function generatePassword(): string {
+  const group = () =>
+    Array.from(
+      { length: generatedGroupLength },
+      () => generatedCharacters[randomInt(generatedCharacters.length)],
+    ).join('');
+  return Array.from({ length: generatedGroups }, group).join('-');
 }
 
 export async function hashPassword(

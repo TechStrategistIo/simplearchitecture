@@ -6,8 +6,10 @@ For hosts, and whoever manages your organisation's sign-in provider: how to set 
 
 SimpleArchitecture signs people in one of two ways, chosen in the settings:
 
-- **With your OpenID Connect provider** (the default). The app keeps no users or passwords of its own. Who may do what comes from one claim in the ID token, which holds each person's roles or groups.
-- **With local users** (`OIDC_ENABLED=false`), for a team without a provider. The app keeps the users, their roles and their passwords, and Admins manage them under **Admin → Users**. See [Sign-in without a provider](#sign-in-without-a-provider).
+- **With local users** (the default). The app keeps the users, their roles and their passwords, and Admins manage them under **Admin → Users**. See [Sign-in without a provider](#sign-in-without-a-provider).
+- **With your OpenID Connect provider**, once its `OIDC_*` settings are there. The app then keeps no users or passwords of its own. Who may do what comes from one claim in the ID token, which holds each person's roles or groups.
+
+As soon as one `OIDC_*` setting has a value, the app uses the provider, and doesn't start until the settings are complete: its log names what is missing. `OIDC_ENABLED` decides instead when it is set: `true` for the provider, `false` for local users.
 
 The rest of this page, up to that section, is about the provider.
 
@@ -46,24 +48,27 @@ Sign-out ends the person's session in the app, then sends the browser to the pro
 
 For a team that doesn't use an OpenID Connect provider: the app keeps its own users.
 
-1. **Set `OIDC_ENABLED` to `false`.** The `OIDC_*` settings are then not read, and can be left out.
-2. **Set `LOCAL_ADMIN_PASSWORD`** to a first password for the user `admin`: 12 to 200 characters. On its first start, when there are no users yet, the app creates `admin` with the role Admin and this password. Without it, the app doesn't start and its log says why.
-3. **Sign in as `admin`** with that password. The app then asks for a new password, which only you know.
-4. **Remove `LOCAL_ADMIN_PASSWORD`** from the settings. Once there are users, it isn't read again; the log says so at each start until it is removed.
-5. **Add the team** under **Admin → Users** (see [The Admin space](admin.md#users)), each with a role and a first password. Give each person their first password in person or by phone. They choose their own at their first sign-in.
+1. **Leave the `OIDC_*` settings out.** To keep them but not use them, set `OIDC_ENABLED` to `false`: they are then not read.
+2. **Set `INITIAL_ADMIN_PASSWORD`** to a first password for the user `admin`: 12 to 200 characters. On its first start, when there are no users yet, the app creates `admin` with the role Admin and this password. Without it, the app doesn't start and its log says why.
+3. **Sign in as `admin`** with that password. The app then asks for your email address and a new password, which only you know.
+4. **Remove `INITIAL_ADMIN_PASSWORD`** from the settings. Once there are users, it isn't read again; the log says so at each start until it is removed.
+5. **Add the team** under **Admin → Users** (see [The Admin space](admin.md#users)), each with a role. The app makes a random first password for each person and shows it to you once. Give it to them in person or by phone. They choose their own at their first sign-in.
+
+`LOCAL_ADMIN_PASSWORD`, the name of this setting before 0.81.0, still works. `INITIAL_ADMIN_PASSWORD` is used when both are set.
 
 How it is kept safe:
 
 - Passwords are at least 12 characters. A few words together make a good one; there are no other rules.
+- First passwords for new users, and after a reset, are random. The app shows each one once, to the Admin who asked for it.
 - Only a scrypt hash of each password is stored, never the password itself. Passwords never appear in the logs.
 - After 5 wrong passwords in a row, the account is locked for 15 minutes. A sign-in that fails says the same whether the user name is unknown, the password is wrong or the account is locked, so it gives nothing away. Each network address can try at most 10 times a minute.
 - A new role, a disabled account, a removed user or a new first password signs that person out at once. Their AI agents stop within about 5 minutes.
 - There is always at least one enabled Admin: the last one can't lose the role, be disabled or be removed.
 - People sign in on the app's own page, over https. Use a strong, unique password for `admin`.
 
-**If no Admin can sign in** (every Admin has forgotten their password), another Admin can't help. Ask whoever manages the database to remove every row from the `local_users` table, then start the app with `LOCAL_ADMIN_PASSWORD` set: it creates `admin` again, and you add the team again. Models, views and the audit trail are kept.
+**If no Admin can sign in** (every Admin has forgotten their password), another Admin can't help. Ask whoever manages the database to remove every row from the `local_users` table, then start the app with `INITIAL_ADMIN_PASSWORD` set: it creates `admin` again, and you add the team again. Models, views and the audit trail are kept.
 
-**Switching later.** Turning `OIDC_ENABLED` back on (or off) keeps every model. People get new ids with the other sign-in, so the audit trail shows them as new users. The local users stay in the database, unused, until you switch back.
+**Switching later.** Going from local users to a provider, or back, is a change of settings only and keeps every model. People get new ids with the other sign-in, so the audit trail shows them as new users. The local users stay in the database, unused, until you switch back.
 
 ## Moving to another provider
 

@@ -27,7 +27,7 @@ With Azure Database for PostgreSQL as the database:
 1. **Database:** create the role and the database as in [Database](database.md#1-create-the-role-and-the-database). On the PostgreSQL server, under Networking, allow access from Azure services, or the app's outbound addresses.
 2. **The web app:** create it with the container image from `ghcr.io` (see [Pull the image](hosting.md#pull-the-image)).
 3. **Port:** under **Deployment Center → Containers**, edit the image and set its **Port** to `8080`. On older web apps without that field, add the app setting `WEBSITES_PORT=8080` instead.
-4. **Settings:** under **Settings → Environment variables**, add the ten settings, with `APP_DOMAIN` set to the **Default domain** from the Overview page. Nothing else is needed.
+4. **Settings:** under **Settings → Environment variables**, add the settings for sign-in with a provider (see [Hosting the image](hosting.md#settings)), with `APP_DOMAIN` set to the **Default domain** from the Overview page. Nothing else is needed.
 5. **https only:** under **Settings → Configuration → General settings**, set **HTTPS Only** to On.
 6. **Entra ID:** in the app registration, add the redirect URI `https://<APP_DOMAIN>/auth/callback`.
 7. **Check:** open `https://<APP_DOMAIN>/api/health`; it answers `{"status":"ok"}`. If it doesn't, **Monitoring → Log stream** shows the reason ("API not started …").

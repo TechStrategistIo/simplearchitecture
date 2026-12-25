@@ -25,6 +25,9 @@ import { testConnection } from './pglite.js';
 const cheap = { N: 1024, r: 8, p: 1 };
 const firstPassword = 'made-up-first-password';
 const adminPassword = 'made-up-admin-passphrase';
+const adminEmail = 'made-up.admin@example.com';
+/** The first password the app made for each user added here, by user name. */
+const firstPasswords = new Map<string, string>();
 const silent = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
 let time = Date.parse('2026-12-01T09:00:00Z');
@@ -42,7 +45,7 @@ afterEach(async () => {
 
 async function localApp(overrides: Record<string, unknown> = {}): Promise<FastifyInstance> {
   app = await buildTestApp(
-    { OIDC_ENABLED: false, LOCAL_ADMIN_PASSWORD: firstPassword, ...overrides },
+    { OIDC_ENABLED: false, INITIAL_ADMIN_PASSWORD: firstPassword, ...overrides },
     { passwordCost: cheap, now },
   );
   return app;
@@ -70,6 +73,7 @@ async function signInAdmin(target: FastifyInstance): Promise<string> {
     userName: 'admin',
     password: firstPassword,
     newPassword: adminPassword,
+    email: adminEmail,
   });
   expect(res.statusCode, res.body).toBe(200);
   return sessionOf(res);
@@ -93,23 +97,35 @@ function api(
 async function addUser(
   target: FastifyInstance,
   cookie: string,
-  user: { userName: string; role: string; password?: string; name?: string },
+  user: { userName: string; role: string; name?: string },
 ): Promise<LocalUser> {
   const res = await api(target, cookie, 'POST', '/api/users', {
     name: user.name ?? `Made-up ${user.userName}`,
-    password: 'made-up-starter-password',
     ...user,
   });
   expect(res.statusCode, res.body).toBe(201);
-  return res.json<{ user: LocalUser }>().user;
+  const added = res.json<{ user: LocalUser; password: string }>();
+  firstPasswords.set(added.user.userName, added.password);
+  return added.user;
+}
+
+function firstPasswordOf(userName: string): string {
+  const password = firstPasswords.get(userName);
+  if (password === undefined) throw new Error(`no first password for ${userName}`);
+  return password;
 }
 
 /** A user's first sign-in with the password an Admin gave them: their session cookie. */
-async function firstSignIn(target: FastifyInstance, userName: string): Promise<string> {
+async function firstSignIn(
+  target: FastifyInstance,
+  userName: string,
+  email?: string,
+): Promise<string> {
   const res = await login(target, {
     userName,
-    password: 'made-up-starter-password',
+    password: firstPasswordOf(userName),
     newPassword: `made-up-own-password-of-${userName}`,
+    ...(email === undefined ? {} : { email }),
   });
   expect(res.statusCode, res.body).toBe(200);
   return sessionOf(res);
@@ -117,7 +133,7 @@ async function firstSignIn(target: FastifyInstance, userName: string): Promise<s
 
 const me = (target: FastifyInstance, cookie: string) => api(target, cookie, 'GET', '/api/me');
 
-describe('the settings with OIDC_ENABLED=false', () => {
+describe('the settings for local users', () => {
   const production = {
     NODE_ENV: 'production',
     APP_DOMAIN: 'architecture.example.com',
@@ -125,6 +141,8 @@ describe('the settings with OIDC_ENABLED=false', () => {
     SESSION_SECRET: 'made-up-session-secret-0123456789-abcdefghij',
     OIDC_ENABLED: 'false',
   };
+  const unset: Record<string, string> = { ...production };
+  delete unset.OIDC_ENABLED;
 
   it('needs no provider settings in the image, and says which it ignores', () => {
     const config = loadConfig(production);
@@ -138,7 +156,7 @@ describe('the settings with OIDC_ENABLED=false', () => {
     };
     expect(loadConfig(withOld).OIDC_ISSUER).toBeUndefined();
     expect(ignoredSettings(withOld)).toEqual(['OIDC_ISSUER', 'OIDC_ROLE_ADMIN']);
-    expect(ignoredSettings({ ...production, LOCAL_ADMIN_PASSWORD: firstPassword })).toEqual([]);
+    expect(ignoredSettings({ ...production, INITIAL_ADMIN_PASSWORD: firstPassword })).toEqual([]);
   });
 
   it('takes the empty values Docker Compose passes for the settings left out', () => {
@@ -153,7 +171,7 @@ describe('the settings with OIDC_ENABLED=false', () => {
     ];
     const local = {
       ...production,
-      LOCAL_ADMIN_PASSWORD: firstPassword,
+      INITIAL_ADMIN_PASSWORD: firstPassword,
       ...Object.fromEntries(oidcNames.map((name) => [name, ''])),
     };
     expect(loadConfig(local).OIDC_ENABLED).toBe(false);
@@ -162,7 +180,7 @@ describe('the settings with OIDC_ENABLED=false', () => {
     const withProvider = {
       ...production,
       OIDC_ENABLED: '',
-      LOCAL_ADMIN_PASSWORD: '',
+      INITIAL_ADMIN_PASSWORD: '',
       OIDC_ISSUER: 'https://idp.example.test/tenant-a',
       OIDC_CLIENT_ID: 'made-up-client',
       OIDC_CLIENT_SECRET: 'made-up-client-secret',
@@ -179,13 +197,13 @@ describe('the settings with OIDC_ENABLED=false', () => {
     );
   });
 
-  it('reads LOCAL_ADMIN_PASSWORD, and refuses a short one or the user name', () => {
+  it('reads INITIAL_ADMIN_PASSWORD, and refuses a short one or the user name', () => {
     expect(
-      loadConfig({ ...production, LOCAL_ADMIN_PASSWORD: firstPassword }).LOCAL_ADMIN_PASSWORD,
+      loadConfig({ ...production, INITIAL_ADMIN_PASSWORD: firstPassword }).INITIAL_ADMIN_PASSWORD,
     ).toBe(firstPassword);
     for (const value of ['too-short', 'admin']) {
-      expect(() => loadConfig({ ...production, LOCAL_ADMIN_PASSWORD: value })).toThrow(
-        /must be 12 to 200 characters[\s\S]*LOCAL_ADMIN_PASSWORD[\s\S]*OIDC_ENABLED=false/,
+      expect(() => loadConfig({ ...production, INITIAL_ADMIN_PASSWORD: value })).toThrow(
+        /must be 12 to 200 characters[\s\S]*INITIAL_ADMIN_PASSWORD[\s\S]*OIDC_ENABLED=false/,
       );
     }
   });
@@ -208,12 +226,40 @@ describe('the settings with OIDC_ENABLED=false', () => {
     expect(config).toMatchObject({ OIDC_ENABLED: false, NODE_ENV: 'development' });
   });
 
-  it('refuses a value that is not true or false, and keeps the provider by default', () => {
+  it('refuse an OIDC_ENABLED that is not true or false', () => {
     expect(() => loadConfig({ ...production, OIDC_ENABLED: 'maybe' })).toThrow(
       /must be true or false[\s\S]*OIDC_ENABLED/,
     );
     expect(isLocalSignIn({ ...production, OIDC_ENABLED: 'true' })).toBe(false);
-    expect(isLocalSignIn({})).toBe(false);
+  });
+
+  it('are the default when no provider setting is there', () => {
+    expect(isLocalSignIn({})).toBe(true);
+    for (const env of [unset, { ...unset, OIDC_ENABLED: '', OIDC_ISSUER: '' }]) {
+      expect(loadConfig({ ...env, INITIAL_ADMIN_PASSWORD: firstPassword })).toMatchObject({
+        OIDC_ENABLED: false,
+        INITIAL_ADMIN_PASSWORD: firstPassword,
+      });
+    }
+  });
+
+  it('are never the default for a host with any provider setting: it is told what is missing', () => {
+    for (const name of ['OIDC_ISSUER', 'OIDC_ROLES_CLAIM', 'OIDC_CLIENT_AUTH', 'ENTRA_TENANT_ID']) {
+      const env = { ...unset, INITIAL_ADMIN_PASSWORD: firstPassword, [name]: 'made-up' };
+      expect(isLocalSignIn(env), name).toBe(false);
+      expect(() => loadConfig(env), name).toThrow(/is required[\s\S]*OIDC_CLIENT_ID/);
+    }
+    // The provider asked for by name, with nothing else.
+    expect(() => loadConfig({ ...unset, OIDC_ENABLED: 'true' })).toThrow(/OIDC_ISSUER/);
+  });
+
+  it('still take LOCAL_ADMIN_PASSWORD, the older name of INITIAL_ADMIN_PASSWORD', () => {
+    const older = { ...production, LOCAL_ADMIN_PASSWORD: firstPassword };
+    expect(loadConfig(older).LOCAL_ADMIN_PASSWORD).toBe(firstPassword);
+    expect(ignoredSettings(older)).toEqual([]);
+    expect(() => loadConfig({ ...older, LOCAL_ADMIN_PASSWORD: 'short' })).toThrow(
+      /LOCAL_ADMIN_PASSWORD/,
+    );
   });
 
   it('in tests, requires the provider settings only while OIDC_ENABLED is on', () => {
@@ -246,15 +292,23 @@ describe('password hashes', () => {
 });
 
 describe('the first start', () => {
-  it('refuses to start with no users and no LOCAL_ADMIN_PASSWORD', async () => {
-    await expect(localApp({ LOCAL_ADMIN_PASSWORD: undefined })).rejects.toThrow(LocalSetupError);
+  it('refuses to start with no users and no INITIAL_ADMIN_PASSWORD', async () => {
+    await expect(localApp({ INITIAL_ADMIN_PASSWORD: undefined })).rejects.toThrow(LocalSetupError);
   });
 
-  it('creates admin once, whose first sign-in must choose a new password', async () => {
+  it('creates admin from LOCAL_ADMIN_PASSWORD too, the older name', async () => {
+    const target = await localApp({
+      INITIAL_ADMIN_PASSWORD: undefined,
+      LOCAL_ADMIN_PASSWORD: firstPassword,
+    });
+    await signInAdmin(target);
+  });
+
+  it('creates admin once, whose first sign-in must choose a new password and give an email', async () => {
     const target = await localApp();
     const first = await login(target, { userName: 'Admin', password: firstPassword });
     expect(first.statusCode).toBe(200);
-    expect(first.json()).toEqual({ result: 'password-change-required' });
+    expect(first.json()).toEqual({ result: 'password-change-required', emailRequired: true });
     expect(sessionOf(first)).toBe('');
 
     const same = await login(target, {
@@ -271,11 +325,23 @@ describe('the first start', () => {
     expect(short.statusCode).toBe(422);
     expect(short.json<{ message: string }>().message).toContain('at least 12 characters');
 
+    for (const email of [undefined, '', 'not-an-address']) {
+      const res = await login(target, {
+        userName: 'admin',
+        password: firstPassword,
+        newPassword: adminPassword,
+        ...(email === undefined ? {} : { email }),
+      });
+      expect(res.statusCode, email).toBe(422);
+      expect(res.json<{ message: string }>().message).toBe('Enter a valid email address.');
+      expect(sessionOf(res)).toBe('');
+    }
+
     const cookie = await signInAdmin(target);
     const res = await me(target, cookie);
     expect(res.json<MeResponse>()).toEqual({
       name: 'Administrator',
-      email: null,
+      email: adminEmail,
       roles: ['Admin'],
       spaces: ['viewing', 'modelling', 'admin'],
       signIn: 'local',
@@ -287,7 +353,7 @@ describe('the first start', () => {
     await target.close();
     const db = await sharedTestDb();
     app = await buildTestApp(
-      { OIDC_ENABLED: false, LOCAL_ADMIN_PASSWORD: 'made-up-other-first-password' },
+      { OIDC_ENABLED: false, INITIAL_ADMIN_PASSWORD: 'made-up-other-first-password' },
       { passwordCost: cheap, now, database: DatabaseService.using(db, testConnection, silent) },
     );
     const again = await login(app, { userName: 'admin', password: adminPassword });
@@ -317,7 +383,7 @@ describe('local sign-in', () => {
     const answers = await Promise.all([
       login(target, { userName: 'nobody', password: 'made-up-anything-at-all' }),
       login(target, { userName: 'admin', password: 'made-up-wrong-password' }),
-      login(target, { userName: 'made-up-viewer', password: 'made-up-starter-password' }),
+      login(target, { userName: 'made-up-viewer', password: firstPasswordOf('made-up-viewer') }),
     ]);
     for (const res of answers) {
       expect(res.statusCode).toBe(401);
@@ -401,6 +467,7 @@ describe('local sign-in', () => {
     expect(text).not.toContain('made-up-typed-name');
     expect(text).not.toContain('made-up-secret-typed');
     expect(text).not.toContain(adminPassword);
+    expect(text).not.toContain(adminEmail);
   });
 });
 
@@ -425,21 +492,20 @@ describe('Admin → Users', () => {
       userName: 'MADE-UP.MODELLER@example.com',
       name: 'Another',
       role: 'Viewer',
-      password: 'made-up-starter-password',
     });
     expect(duplicate.statusCode).toBe(409);
-    const weak = await api(target, admin, 'POST', '/api/users', {
-      userName: 'made-up-weak',
-      name: 'Weak',
+    // The app makes the password: nobody chooses one for someone else.
+    const chosen = await api(target, admin, 'POST', '/api/users', {
+      userName: 'made-up-chosen',
+      name: 'Chosen',
       role: 'Viewer',
-      password: 'short',
+      password: 'made-up-chosen-password',
     });
-    expect(weak.statusCode).toBe(422);
+    expect(chosen.statusCode).toBe(422);
     const unknownRole = await api(target, admin, 'POST', '/api/users', {
       userName: 'made-up-root',
       name: 'Root',
       role: 'Superuser',
-      password: 'made-up-starter-password',
     });
     expect(unknownRole.statusCode).toBe(422);
 
@@ -462,15 +528,19 @@ describe('Admin → Users', () => {
     });
     expect((await me(target, cookie)).statusCode).toBe(401);
 
-    const reset = await api(target, admin, 'POST', `/api/users/${modeller.id}/password`, {
-      password: 'made-up-starter-password',
-    });
-    expect(reset.statusCode).toBe(204);
+    const resetUrl = `/api/users/${modeller.id}/password`;
+    const typed = await api(target, admin, 'POST', resetUrl, { password: 'made-up-typed-reset' });
+    expect(typed.statusCode).toBe(422);
+    const reset = await api(target, admin, 'POST', resetUrl);
+    expect(reset.statusCode).toBe(200);
+    expect(reset.headers['cache-control']).toBe('no-store');
+    const { password } = reset.json<{ password: string }>();
+    expect(password).not.toBe(firstPasswordOf('made-up.modeller@example.com'));
     const afterReset = await login(target, {
       userName: 'made-up.modeller@example.com',
-      password: 'made-up-starter-password',
+      password,
     });
-    expect(afterReset.json()).toEqual({ result: 'password-change-required' });
+    expect(afterReset.json()).toEqual({ result: 'password-change-required', emailRequired: false });
 
     expect((await api(target, admin, 'DELETE', `/api/users/${modeller.id}`)).statusCode).toBe(204);
     expect((await api(target, admin, 'DELETE', `/api/users/${modeller.id}`)).statusCode).toBe(404);
@@ -494,13 +564,9 @@ describe('Admin → Users', () => {
       (await api(target, admin, 'PATCH', `/api/users/${self.id}`, { disabled: true })).statusCode,
     ).toBe(409);
     expect((await api(target, admin, 'DELETE', `/api/users/${self.id}`)).statusCode).toBe(409);
-    expect(
-      (
-        await api(target, admin, 'POST', `/api/users/${self.id}/password`, {
-          password: 'made-up-other-password',
-        })
-      ).statusCode,
-    ).toBe(409);
+    expect((await api(target, admin, 'POST', `/api/users/${self.id}/password`)).statusCode).toBe(
+      409,
+    );
 
     // With a second Admin, the first may step down.
     const other = await addUser(target, admin, { userName: 'made-up-second-admin', role: 'Admin' });
@@ -508,8 +574,38 @@ describe('Admin → Users', () => {
       (await api(target, admin, 'PATCH', `/api/users/${self.id}`, { role: 'Modeller' })).statusCode,
     ).toBe(200);
     expect((await me(target, admin)).statusCode).toBe(401);
-    const second = await firstSignIn(target, 'made-up-second-admin');
+    // An Admin without an email address gives one at the first sign-in, as `admin` did.
+    const second = await firstSignIn(target, 'made-up-second-admin', 'made-up.second@example.com');
     expect((await api(target, second, 'DELETE', `/api/users/${other.id}`)).statusCode).toBe(409);
+  });
+
+  it('gives each new user a random first password, once, and never logs it', async () => {
+    const target = await localApp({ LOG_LEVEL: 'info' });
+    const logs = captureLogs(target);
+    const admin = await signInAdmin(target);
+    const answers = [];
+    for (const userName of ['made-up-one', 'made-up-two']) {
+      const res = await api(target, admin, 'POST', '/api/users', {
+        userName,
+        name: userName,
+        role: 'Viewer',
+      });
+      expect(res.headers['cache-control']).toBe('no-store');
+      answers.push(res.json<{ user: LocalUser; password: string }>());
+    }
+    const passwords = answers.map((each) => each.password);
+    expect(new Set(passwords).size).toBe(2);
+    for (const password of passwords) {
+      expect(password).toMatch(/^[2-9a-hjkmnp-z]{5}(-[2-9a-hjkmnp-z]{5}){3}$/);
+    }
+    const list = await api(target, admin, 'GET', '/api/users');
+    for (const password of passwords) {
+      expect(list.body).not.toContain(password);
+      expect(logs.join('\n')).not.toContain(password);
+    }
+    const first = await login(target, { userName: 'made-up-one', password: passwords[0] });
+    expect(first.json()).toEqual({ result: 'password-change-required', emailRequired: false });
+    expect(sessionOf(first)).toBe('');
   });
 
   it('is for Admins only', async () => {
@@ -524,7 +620,6 @@ describe('Admin → Users', () => {
           userName: 'made-up-sneaky',
           name: 'Sneaky',
           role: 'Admin',
-          password: 'made-up-starter-password',
         })
       ).statusCode,
     ).toBe(403);
@@ -568,7 +663,7 @@ describe('the routes with local users', () => {
       ['POST', '/api/users', 401, 403, 422],
       ['PATCH', '/api/users/11111111-1111-4111-8111-111111111111', 401, 403, 422],
       ['DELETE', '/api/users/11111111-1111-4111-8111-111111111111', 401, 403, 404],
-      ['POST', '/api/users/11111111-1111-4111-8111-111111111111/password', 401, 403, 422],
+      ['POST', '/api/users/11111111-1111-4111-8111-111111111111/password', 401, 403, 404],
       ['POST', '/api/me/password', 401, 422, 422],
     ];
     for (const [method, url, out, asViewer, asAdmin] of expected) {

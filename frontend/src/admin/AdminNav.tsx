@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router';
 import { useMe } from '../auth';
 
-/** The Admin pages, above each one. Users only with local sign-in (OIDC_ENABLED=false). */
+/** The Admin pages, above each one. Users only with local sign-in. */
 export function AdminNav() {
   const me = useMe();
   return (

@@ -5,7 +5,7 @@ For IT and security teams who are deciding whether to run SimpleArchitecture, an
 ## In short
 
 - One container image (the API, which also serves the web app) and one PostgreSQL database. Nothing else.
-- Sign-in with your own OpenID Connect provider, or, without one, with local users whose passwords are kept only as scrypt hashes, with lockout after wrong passwords (see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)). The browser holds only a session cookie, never a token.
+- Sign-in with local users, whose first passwords are random and whose passwords are kept only as scrypt hashes, with lockout after wrong passwords, or with your own OpenID Connect provider (see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)). The browser holds only a session cookie, never a token.
 - AI agents (MCP clients such as Claude) can read the models a user can see, once that user allows them, and for a Modeller or Admin add and change elements and relationships. They get the app's own short-lived tokens, never the provider's.
 - With Entra ID as the sign-in provider, autonomous agents (a Microsoft Entra Agent ID, or another service principal) can call with Entra's own app-only token, as Viewer or Modeller at most. Their existence and roles are checked at Microsoft Graph at least every minute, and an Admin can block one at once.
 - All data is in your database. The container writes nothing to disk and runs read-only, as a non-root user.

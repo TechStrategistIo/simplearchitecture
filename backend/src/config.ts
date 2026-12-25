@@ -98,12 +98,14 @@ function checkClientAuth(config: ClientAuthSettings, context: z.RefinementCtx): 
 }
 const alongsideOtherProblems = { when: () => true };
 
-// Optional, default true. `false`: no OpenID Connect provider; people sign in with a user name and
-// password the app keeps (Admin → Users), and the OIDC_* settings are not read.
+// Optional. `false`: no OpenID Connect provider; people sign in with a user name and password the
+// app keeps (Admin → Users), and the OIDC_* settings are not read. `true`: the provider. Left out:
+// the provider when any of its settings is set, else local users (see oidcEnabled).
 const oidcEnabledSetting = z.stringbool({ error: 'must be true or false' });
-// With OIDC_ENABLED=false: the first password of the user `admin`, which the app creates when it
-// has no users. Read only then; that first sign-in must choose a new one.
-const localAdminPasswordSetting = z
+// With local users: the first password of the user `admin`, which the app creates when it has no
+// users. Read only then; that first sign-in must choose a new one and give an email address.
+// LOCAL_ADMIN_PASSWORD is its older name, still read for hosts that set it.
+const initialAdminPasswordSetting = z
   .string()
   .refine(
     (value) => passwordProblem(value, 'admin') === undefined,
@@ -111,10 +113,18 @@ const localAdminPasswordSetting = z
   )
   .optional();
 
-/** Whether the configuration signs in with an OpenID Connect provider (OIDC_ENABLED, default true). */
+/**
+ * Whether the configuration signs in with an OpenID Connect provider. OIDC_ENABLED decides when it
+ * is set. Without it, any provider setting, an old name included, means the provider: a host that
+ * uses one keeps it, and one that is half configured is told what is missing instead of quietly
+ * opening with local users. With none of them, local users.
+ */
 function oidcEnabled(env: NodeJS.ProcessEnv): boolean {
-  const value = withoutEmpty(env).OIDC_ENABLED;
-  if (value === undefined) return true;
+  const set = withoutEmpty(env);
+  const value = set.OIDC_ENABLED;
+  if (value === undefined) {
+    return [...oidcOnlySettings, ...Object.keys(renamedSettings)].some((name) => name in set);
+  }
   const parsed = oidcEnabledSetting.safeParse(value);
   // An unreadable value is reported by the OIDC schema, which reads it too.
   return !parsed.success || parsed.data;
@@ -263,7 +273,8 @@ const testSchema = z
 
     // false: local users instead of an OIDC provider (the provider settings are then optional).
     OIDC_ENABLED: oidcEnabledSetting.default(true),
-    LOCAL_ADMIN_PASSWORD: localAdminPasswordSetting,
+    INITIAL_ADMIN_PASSWORD: initialAdminPasswordSetting,
+    LOCAL_ADMIN_PASSWORD: initialAdminPasswordSetting,
     // The OIDC provider.
     OIDC_ISSUER: issuerSetting(/^https?$/).optional(),
     OIDC_CLIENT_ID: clientIdSetting.optional(),
@@ -410,20 +421,21 @@ function sharedSettingsFor(federated: boolean) {
     AZURE_FEDERATED_TOKEN_FILE: federatedTokenFileSetting,
     // Optional (see databaseAuthSetting): DATABASE_AUTH=entra signs in with the workload identity.
     ...databaseAuthSettings,
-    // Optional: true, the default, or left out.
+    // Optional: true, or left out.
     OIDC_ENABLED: oidcEnabledSetting.optional(),
   };
 }
 
-// With OIDC_ENABLED=false: no provider settings. LOCAL_ADMIN_PASSWORD is checked here when set;
-// the app requires it at startup only while it has no users.
+// With local users: no provider settings. INITIAL_ADMIN_PASSWORD is checked here when set; the app
+// requires it at startup only while it has no users.
 function localSettings() {
   return {
     APP_DOMAIN: sharedSettingsFor(false).APP_DOMAIN,
     DATABASE_URL: databaseUrlSetting,
     SESSION_SECRET: z.string(required).min(32, 'must be at least 32 characters'),
-    OIDC_ENABLED: oidcEnabledSetting,
-    LOCAL_ADMIN_PASSWORD: localAdminPasswordSetting,
+    OIDC_ENABLED: oidcEnabledSetting.optional(),
+    INITIAL_ADMIN_PASSWORD: initialAdminPasswordSetting,
+    LOCAL_ADMIN_PASSWORD: initialAdminPasswordSetting,
     AZURE_FEDERATED_TOKEN_FILE: federatedTokenFileSetting,
     ...databaseAuthSettings,
   };
@@ -517,21 +529,18 @@ const productionTrustProxySetting = z.coerce
 export const optionalProductionSettings = ['TRUST_PROXY', 'OIDC_ENABLED'] as const;
 
 /**
- * With OIDC_ENABLED=false, the settings the image reads: no provider settings, and
- * LOCAL_ADMIN_PASSWORD for the first start (required by the app only while it has no users).
+ * With local users, the settings the image requires: no provider settings. INITIAL_ADMIN_PASSWORD
+ * is for the first start (required by the app only while it has no users).
  */
-export const localProductionSettings = [
-  'APP_DOMAIN',
-  'DATABASE_URL',
-  'SESSION_SECRET',
-  'OIDC_ENABLED',
-] as const;
+export const localProductionSettings = ['APP_DOMAIN', 'DATABASE_URL', 'SESSION_SECRET'] as const;
 export const localDevelopmentSettings = [
   ...localProductionSettings,
   'FRONTEND_PORT',
   'BACKEND_PORT',
 ] as const;
-/** The provider settings, not read with OIDC_ENABLED=false. */
+/** Settings local sign-in reads when they are set. */
+const optionalLocalSettings = ['OIDC_ENABLED', 'INITIAL_ADMIN_PASSWORD', 'LOCAL_ADMIN_PASSWORD'];
+/** The provider settings, not read with local users. */
 const oidcOnlySettings = [
   'OIDC_ISSUER',
   'OIDC_CLIENT_ID',
@@ -593,10 +602,12 @@ function localProductionSchema() {
     .object({ ...localSettings(), TRUST_PROXY: productionTrustProxySetting })
     .superRefine(checkDatabaseAuth, alongsideOtherProblems)
     .refine(...strongSessionSecret)
-    .refine((config) => config.SESSION_SECRET !== config.LOCAL_ADMIN_PASSWORD, {
-      error: 'must not be the same as LOCAL_ADMIN_PASSWORD',
-      path: ['SESSION_SECRET'],
-    })
+    .refine(
+      (config) =>
+        config.SESSION_SECRET !== config.INITIAL_ADMIN_PASSWORD &&
+        config.SESSION_SECRET !== config.LOCAL_ADMIN_PASSWORD,
+      { error: 'must not be the same as INITIAL_ADMIN_PASSWORD', path: ['SESSION_SECRET'] },
+    )
     .transform(({ APP_DOMAIN, TRUST_PROXY, ...settings }): Config => ({
       ...settings,
       ...productionRuntime(APP_DOMAIN, TRUST_PROXY),
@@ -604,8 +615,8 @@ function localProductionSchema() {
     }));
 }
 
-// Without OIDC_CLIENT_AUTH=federated or OIDC_ENABLED=false, exactly the schemas of the ten
-// required settings.
+// With a provider, and without OIDC_CLIENT_AUTH=federated, exactly the schemas of the ten required
+// settings.
 const schemas = {
   development: {
     standard: developmentSchemaFor(false),
@@ -630,7 +641,7 @@ function signInKind(env: NodeJS.ProcessEnv): 'standard' | 'federated' | 'local' 
   return isFederated(env) ? 'federated' : 'standard';
 }
 
-/** Whether the settings sign in with local users (OIDC_ENABLED=false). */
+/** Whether the settings sign in with local users: OIDC_ENABLED=false, or no provider settings. */
 export function isLocalSignIn(env: NodeJS.ProcessEnv = process.env): boolean {
   return !oidcEnabled(env);
 }
@@ -701,6 +712,9 @@ function alternativeSignInHint(env: NodeJS.ProcessEnv): string {
   );
 }
 
+// How the settings came to mean local users, for a host that meant to use its provider.
+const localSignInHint = 'With local users (OIDC_ENABLED=false, or no OIDC_* settings),';
+
 /** Validates configuration from environment variables. Throws a ConfigError listing every problem. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const mode = modeOf(env);
@@ -711,7 +725,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       return parseEnv(
         schemas.development.local,
         env,
-        `\nWith OIDC_ENABLED=false, development reads these settings from .env, all required: ${localDevelopmentSettings.join(', ')}; and LOCAL_ADMIN_PASSWORD while there are no users.${alternativeSignInHint(env)}`,
+        `\n${localSignInHint} development reads these settings from .env, all required: ${localDevelopmentSettings.join(', ')}; and INITIAL_ADMIN_PASSWORD while there are no users.${alternativeSignInHint(env)}`,
       );
     }
     return parseEnv(
@@ -724,7 +738,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     return parseEnv(
       schemas.production.local,
       env,
-      `\nWith OIDC_ENABLED=false, the image reads these settings, all required: ${localProductionSettings.join(', ')}; and LOCAL_ADMIN_PASSWORD while there are no users.${alternativeSignInHint(env)}`,
+      `\n${localSignInHint} the image reads these settings, all required: ${localProductionSettings.join(', ')}; and INITIAL_ADMIN_PASSWORD while there are no users.${alternativeSignInHint(env)}`,
     );
   }
   const moved =
@@ -747,8 +761,8 @@ export function ignoredSettings(env: NodeJS.ProcessEnv = process.env): string[] 
   if (local) {
     read =
       mode === 'production'
-        ? [...localProductionSettings, 'LOCAL_ADMIN_PASSWORD', 'TRUST_PROXY']
-        : [...localDevelopmentSettings, 'LOCAL_ADMIN_PASSWORD'];
+        ? [...localProductionSettings, ...optionalLocalSettings, 'TRUST_PROXY']
+        : [...localDevelopmentSettings, ...optionalLocalSettings];
   } else {
     read =
       mode === 'production'
@@ -762,6 +776,7 @@ export function ignoredSettings(env: NodeJS.ProcessEnv = process.env): string[] 
     ...developmentSettings,
     ...retiredSettings,
     ...oidcOnlySettings,
+    'INITIAL_ADMIN_PASSWORD',
     'LOCAL_ADMIN_PASSWORD',
   ]);
   return [...candidates].filter(

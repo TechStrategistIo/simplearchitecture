@@ -629,7 +629,7 @@ describe('where autonomous agents are not accepted', () => {
 
   it('refuses them with local users', async () => {
     app = await buildTestApp(
-      { OIDC_ENABLED: false, LOCAL_ADMIN_PASSWORD: 'made-up-first-password' },
+      { OIDC_ENABLED: false, INITIAL_ADMIN_PASSWORD: 'made-up-first-password' },
       {
         database: DatabaseService.using(db, testConnection, silent),
         passwordCost: { N: 1024, r: 8, p: 1 },

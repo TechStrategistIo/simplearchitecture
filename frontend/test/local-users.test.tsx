@@ -93,9 +93,11 @@ describe('signing in with local users', () => {
       if (url !== '/auth/local/login') return undefined;
       const request = bodyOf(body) as { newPassword?: string };
       sent.push(request);
-      return Response.json({
-        result: request.newPassword === undefined ? 'password-change-required' : 'signed-in',
-      });
+      return Response.json(
+        request.newPassword === undefined
+          ? { result: 'password-change-required', emailRequired: false }
+          : { result: 'signed-in' },
+      );
     });
     renderSignedOut(onSignedIn);
     fireEvent.change(await screen.findByLabelText('User name'), { target: { value: 'admin' } });
@@ -137,6 +139,59 @@ describe('signing in with local users', () => {
   });
 });
 
+describe('the first sign-in of an Admin without an email address', () => {
+  it('asks for a valid one with the new password, and sends both', async () => {
+    const onSignedIn = vi.fn();
+    const sent: unknown[] = [];
+    stubApi(signedOut, localMethod, ({ url, body }) => {
+      if (url !== '/auth/local/login') return undefined;
+      const request = bodyOf(body) as { newPassword?: string };
+      sent.push(request);
+      return Response.json(
+        request.newPassword === undefined
+          ? { result: 'password-change-required', emailRequired: true }
+          : { result: 'signed-in' },
+      );
+    });
+    renderSignedOut(onSignedIn);
+    fireEvent.change(await screen.findByLabelText('User name'), { target: { value: 'admin' } });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'made-up-first-password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    const email = await screen.findByLabelText('Email address');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(email);
+    });
+    await expectNoSeriousAxeViolations();
+    fireEvent.change(screen.getByLabelText('New password'), {
+      target: { value: 'made-up-own-passphrase' },
+    });
+    fireEvent.change(screen.getByLabelText('Type it again'), {
+      target: { value: 'made-up-own-passphrase' },
+    });
+    for (const value of ['', 'not-an-address']) {
+      fireEvent.change(email, { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save and sign in' }));
+      expect((await screen.findByRole('alert')).textContent).toBe('Enter a valid email address.');
+    }
+    expect(sent).toHaveLength(1);
+
+    fireEvent.change(email, { target: { value: 'made-up.admin@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save and sign in' }));
+    await waitFor(() => {
+      expect(onSignedIn).toHaveBeenCalledOnce();
+    });
+    expect(sent[1]).toEqual({
+      userName: 'admin',
+      password: 'made-up-first-password',
+      newPassword: 'made-up-own-passphrase',
+      email: 'made-up.admin@example.com',
+    });
+  });
+});
+
 describe('Admin → Users', () => {
   const usersApi =
     (onCreate?: (body: unknown) => void): Handler =>
@@ -144,7 +199,13 @@ describe('Admin → Users', () => {
       if (url === '/api/users' && method === 'GET') return Response.json({ users: madeUpUsers });
       if (url === '/api/users' && method === 'POST') {
         onCreate?.(bodyOf(body));
-        return Response.json({ user: madeUpUsers[1] }, { status: 201 });
+        return Response.json(
+          { user: madeUpUsers[1], password: 'made-up-random-one' },
+          { status: 201 },
+        );
+      }
+      if (url === `/api/users/${madeUpUsers[1]?.id ?? ''}/password` && method === 'POST') {
+        return Response.json({ password: 'made-up-random-two' });
       }
       return undefined;
     };
@@ -162,7 +223,7 @@ describe('Admin → Users', () => {
     await expectNoSeriousAxeViolations();
   });
 
-  it('adds a user with a first password', async () => {
+  it('adds a user, and shows the random first password once', async () => {
     const created = vi.fn();
     stubApi(localAdmin, usersApi(created));
     renderAt('/admin/users');
@@ -175,18 +236,8 @@ describe('Admin → Users', () => {
       target: { value: 'made-up.viewer@example.com' },
     });
     fireEvent.change(within(dialog).getByLabelText('Role'), { target: { value: 'Modeller' } });
-    fireEvent.change(within(dialog).getByLabelText(/^First password/), {
-      target: { value: 'short' },
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add user' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toContain(
-      'at least 12 characters',
-    );
-    expect(created).not.toHaveBeenCalled();
-
-    fireEvent.change(within(dialog).getByLabelText(/^First password/), {
-      target: { value: 'made-up-starter-password' },
-    });
+    // Nobody types a password for someone else.
+    expect(within(dialog).queryByLabelText(/password/i)).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add user' }));
     await waitFor(() => {
       expect(created).toHaveBeenCalledWith({
@@ -194,12 +245,38 @@ describe('Admin → Users', () => {
         userName: 'made-up.viewer@example.com',
         email: null,
         role: 'Modeller',
-        password: 'made-up-starter-password',
       });
     });
+    const shown = await screen.findByRole('dialog', { name: 'First password for Made-up Viewer' });
+    const field = within(shown).getByLabelText<HTMLInputElement>('First password');
+    expect(field.value).toBe('made-up-random-one');
+    expect(shown.textContent).toContain('made-up.viewer@example.com');
+    await expectNoSeriousAxeViolations();
+
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    fireEvent.click(within(shown).getByRole('button', { name: 'Copy' }));
+    expect(await within(shown).findByText('Password copied')).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith('made-up-random-one');
+
+    fireEvent.click(within(shown).getByRole('button', { name: 'Done' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+    expect(document.body.innerHTML).not.toContain('made-up-random-one');
+  });
+
+  it('gives a new random first password after a confirmation', async () => {
+    const fetchMock = stubApi(localAdmin, usersApi());
+    renderAt('/admin/users');
+    fireEvent.click(await screen.findByRole('button', { name: 'New password for Made-up Viewer' }));
+    const confirm = await screen.findByRole('dialog', { name: 'New password for Made-up Viewer?' });
+    expect(requests(fetchMock).some((each) => each.startsWith('POST'))).toBe(false);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Set new password' }));
+    const shown = await screen.findByRole('dialog', { name: 'First password for Made-up Viewer' });
+    expect(within(shown).getByLabelText<HTMLInputElement>('First password').value).toBe(
+      'made-up-random-two',
+    );
   });
 
   it('is not there with a provider: users are managed at the provider', async () => {

@@ -14,7 +14,7 @@ SimpleArchitecture is a React Progressive Web App (`frontend/`) and a Node.js AP
 
 ```sh
 npm install
-cp .env.example .env   # then fill in the twelve settings
+cp .env.example .env   # then fill in the settings
 chmod 600 .env
 npm run dev
 ```
@@ -22,7 +22,7 @@ npm run dev
 - Web app: `http://localhost:5173` (`FRONTEND_PORT`)
 - API: `http://localhost:3000` (`BACKEND_PORT`), for example `http://localhost:3000/api/health`
 
-`.env` holds twelve settings, all required: the image's ten (see [Hosting the image](hosting.md#settings)) plus `FRONTEND_PORT` and `BACKEND_PORT`. Use `APP_DOMAIN=localhost`, as providers allow plain http for localhost only. A local PostgreSQL without TLS needs `?sslmode=disable` at the end of `DATABASE_URL`.
+`.env` holds the image's settings (see [Hosting the image](hosting.md#settings)) plus `FRONTEND_PORT` and `BACKEND_PORT`. The example signs in with local users: give `INITIAL_ADMIN_PASSWORD` 12 characters or more, start the app and sign in as `admin`. To use a provider instead, fill in the `OIDC_*` settings. Use `APP_DOMAIN=localhost`, as providers allow plain http for localhost only. A local PostgreSQL without TLS needs `?sslmode=disable` at the end of `DATABASE_URL`.
 
 The web app passes `/api`, `/auth` and `/manifest.webmanifest` on to the API, so the browser talks only to the web app's port, except for the sign-in callback. Register exactly `http://localhost:<BACKEND_PORT>/auth/callback` with your provider.
 

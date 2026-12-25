@@ -1,4 +1,10 @@
-import type { ApiError, LocalUserList, LocalUserResult } from '@simplearchitecture/shared';
+import type {
+  ApiError,
+  FirstPasswordResult,
+  LocalUserList,
+  LocalUserResult,
+  NewLocalUserResult,
+} from '@simplearchitecture/shared';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { errorBody } from '../errors.js';
 import { rateLimit, RateLimiter } from '../rate-limit.js';
@@ -6,7 +12,7 @@ import { UserRequestError, type LocalUserService } from '../users/user-service.j
 import { requireMediaType } from './body.js';
 
 /**
- * Local users (OIDC_ENABLED=false only): Admin → Users, and a signed-in user's own password. The
+ * Local users (without a provider only): Admin → Users, and a signed-in user's own password. The
  * rules are in LocalUserService; these routes only translate. With a provider, none of these
  * routes exist.
  */
@@ -54,14 +60,15 @@ export function userRoutes(users: LocalUserService, now: () => number): FastifyP
       users: await users.list(),
     }));
 
-    app.post<{ Reply: LocalUserResult | ApiError }>(
+    // The answer holds the first password, this once: never logged, and no-store like all of /api.
+    app.post<{ Reply: NewLocalUserResult | ApiError }>(
       '/api/users',
       { config: admin, bodyLimit, onRequest: jsonOnly },
       async (request, reply) => {
         try {
-          const user = await users.create(request.body);
+          const { user, password } = await users.create(request.body);
           audit(request, 'user-added', user.id);
-          return await reply.code(201).send({ user });
+          return await reply.code(201).send({ user, password });
         } catch (error) {
           return refused(reply, error);
         }
@@ -82,14 +89,19 @@ export function userRoutes(users: LocalUserService, now: () => number): FastifyP
       },
     );
 
-    app.post<{ Params: IdParams }>(
+    // No fields: the app makes the new first password, and gives it in the answer, this once.
+    app.post<{ Params: IdParams; Reply: FirstPasswordResult | ApiError }>(
       '/api/users/:id/password',
-      { config: admin, bodyLimit, onRequest: jsonOnly },
+      { config: admin, bodyLimit },
       async (request, reply) => {
         try {
-          await users.resetPassword(request.params.id, request.body, actorOf(request).id);
+          const password = await users.resetPassword(
+            request.params.id,
+            request.body,
+            actorOf(request).id,
+          );
           audit(request, 'user-password-reset', request.params.id);
-          return await reply.code(204).send();
+          return { password };
         } catch (error) {
           return refused(reply, error);
         }

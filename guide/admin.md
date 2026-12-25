@@ -50,11 +50,11 @@ Element types, states and status colours never change with branding.
 
 ## Users
 
-**Admin → Users** is there only when the app signs people in without a provider (`OIDC_ENABLED=false`, see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)). It lists who can sign in, with their role and status.
+**Admin → Users** is there only when the app signs people in without a provider (the default, see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)). It lists who can sign in, with their role and status.
 
-- **Add user**: a name, a user name to sign in with (such as their email address), an optional email, a role and a first password. Give the first password to the person in person or by phone; they choose their own at their first sign-in.
-- **Edit** (the pencil): change the name, email or role, or turn **Can sign in** off. A new role, or turning sign-in off, signs the person out at once.
-- **New password** (the lock): sets a new first password, for someone who has forgotten theirs. It signs them out and unlocks the account if it was locked after too many wrong passwords.
+- **Add user**: a name, a user name to sign in with (such as their email address), an optional email and a role. The app makes a random first password and shows it once, with a **Copy** button. Give it to the person in person or by phone; they choose their own at their first sign-in. An Admin without an email address is asked for one then too.
+- **Edit** (the pencil): change the name, email or role, or turn **Can sign in** off to disable the account. A new role, or turning sign-in off, signs the person out at once.
+- **New password** (the lock): gives a new random first password, for someone who has forgotten theirs. It signs them out and unlocks the account if it was locked after too many wrong passwords.
 - **Remove** (the bin): the person can't sign in again. Models and changes keep the name they were made under.
 
 There is always at least one enabled Admin, and you can't turn off or remove your own account. Change your own password from the account menu: **Change password**.

@@ -5,16 +5,15 @@ For hosts: the quickest way to run SimpleArchitecture, with its own PostgreSQL 1
 ## What you need
 
 - A machine with Docker and Docker Compose.
-- Your own OpenID Connect provider that can send roles or groups in the ID token. No provider is included. See [Sign-in and roles](sign-in.md). Without a provider, the app can keep its own users instead: see [Without a provider](#without-a-provider).
 - A domain name for the app, and an https proxy on the machine, such as Caddy or nginx. The app expects to be served at `https://<APP_DOMAIN>`.
+- Optional: your own OpenID Connect provider that can send roles or groups in the ID token. Without one, the app keeps its own users. See [With your own provider](#with-your-own-provider).
 
 ## Set it up
 
 The repository's `deploy/compose/` folder holds `compose.yaml` and `example.env`. Copy that folder to the server, then:
 
-1. Copy `example.env` to `.env` in the folder and fill in every value: the image version, the port, `APP_DOMAIN`, a database password, and your own OpenID Connect provider's settings (or, without a provider, see [Without a provider](#without-a-provider)). Keep `.env` private: it holds the secrets. What each app setting means is in [Hosting the image](hosting.md#settings).
-2. Register `https://<APP_DOMAIN>/auth/callback` as the redirect address with your provider.
-3. Start it:
+1. Copy `example.env` to `.env` in the folder and fill in every value: the image version, the port, `APP_DOMAIN`, a database password, a session secret and `INITIAL_ADMIN_PASSWORD`, a first password for the user `admin` of 12 characters or more. Keep `.env` private: it holds the secrets. What each app setting means is in [Hosting the image](hosting.md#settings).
+2. Start it:
 
    ```sh
    docker compose up -d
@@ -22,9 +21,12 @@ The repository's `deploy/compose/` folder holds `compose.yaml` and `example.env`
 
    The app waits for the database, runs the migrations and then answers `http://127.0.0.1:<APP_PORT>/api/health` with `{"status":"ok"}`.
 
-4. Put an https proxy in front, such as Caddy or nginx, that serves `https://<APP_DOMAIN>`, forwards to `127.0.0.1:<APP_PORT>` and sets `X-Forwarded-For` and `X-Forwarded-Proto`. The port is open to this machine only: never expose it directly (see [Behind the https proxy](hosting.md#behind-the-https-proxy)).
+3. Put an https proxy in front, such as Caddy or nginx, that serves `https://<APP_DOMAIN>`, forwards to `127.0.0.1:<APP_PORT>` and sets `X-Forwarded-For` and `X-Forwarded-Proto`. The port is open to this machine only: never expose it directly (see [Behind the https proxy](hosting.md#behind-the-https-proxy)).
 
-Then open `https://<APP_DOMAIN>` and sign in. A new database starts with [a made-up demo model](admin.md#the-demo-model) to explore.
+4. Open `https://<APP_DOMAIN>` and sign in as `admin` with that first password. The app asks for your email address and a new password.
+5. Delete the `INITIAL_ADMIN_PASSWORD` line from `.env` and run `docker compose up -d` again. Add your team under **Admin → Users** (see [The Admin space](admin.md#users)).
+
+A new database starts with [a made-up demo model](admin.md#the-demo-model) to explore.
 
 ## The settings file
 
@@ -36,20 +38,20 @@ Then open `https://<APP_DOMAIN>` and sign in. A new database starts with [a made
 | `APP_PORT`                                                                      | The port on this machine that your https proxy forwards to                                                                |
 | `APP_DOMAIN`                                                                    | The domain only, as your https proxy serves it                                                                            |
 | `POSTGRES_PASSWORD`                                                             | The database password, for PostgreSQL and the app. Letters and digits only, as it goes into a URL: `openssl rand -hex 32` |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`                           | Your provider's issuer, client id and client secret                                                                       |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`                           | Commented out. Your provider's issuer, client id and client secret                                                        |
 | `SESSION_SECRET`                                                                | At least 32 random characters, not the client secret: `openssl rand -base64 48`                                           |
-| `OIDC_ROLES_CLAIM`, `OIDC_ROLE_ADMIN`, `OIDC_ROLE_MODELLER`, `OIDC_ROLE_VIEWER` | The ID token claim that holds the roles, and the value in it for each role                                                |
-| `OIDC_ENABLED`, `LOCAL_ADMIN_PASSWORD`                                          | Commented out. Only for sign-in without a provider: see [Without a provider](#without-a-provider)                         |
+| `INITIAL_ADMIN_PASSWORD`                                                        | The first password of the user `admin`, 12 characters or more. Delete it after the first sign-in                          |
+| `OIDC_ROLES_CLAIM`, `OIDC_ROLE_ADMIN`, `OIDC_ROLE_MODELLER`, `OIDC_ROLE_VIEWER` | Commented out. The ID token claim that holds the roles, and the value in it for each role                                 |
 
-Write each value without quotes, and with no comment after it. Compose stops with a message naming any other setting that is missing. The sign-in settings are optional to Compose, because a team without a provider leaves them out: the app checks them instead. If one it needs is missing, the app doesn't start, and `docker compose logs app` names it. The app's `DATABASE_URL` is built from `POSTGRES_PASSWORD`; nothing secret is in `compose.yaml`.
+Write each value without quotes, and with no comment after it. Compose stops with a message naming any other setting that is missing. The sign-in settings are optional to Compose, because which ones are needed depends on how people sign in: the app checks them instead. If one it needs is missing, the app doesn't start, and `docker compose logs app` names it. The app's `DATABASE_URL` is built from `POSTGRES_PASSWORD`; nothing secret is in `compose.yaml`.
 
-### Without a provider
+### With your own provider
 
-To let the app keep its own users instead of using a provider (see [Sign-in without a provider](sign-in.md#sign-in-without-a-provider)), no change to `compose.yaml` is needed:
+To sign people in with your OpenID Connect provider instead of the app's own users (see [Sign-in and roles](sign-in.md)), no change to `compose.yaml` is needed:
 
-1. In `.env`, delete the `OIDC_` lines, and remove the `#` before `OIDC_ENABLED=false` and `LOCAL_ADMIN_PASSWORD=` at the end. Give `LOCAL_ADMIN_PASSWORD` a first password for the user `admin`, 12 characters or more.
-2. Start it, sign in as `admin` with that password and choose a new one.
-3. Delete the `LOCAL_ADMIN_PASSWORD` line from `.env` and run `docker compose up -d` again.
+1. Register `https://<APP_DOMAIN>/auth/callback` as the redirect address with your provider.
+2. In `.env`, delete the `INITIAL_ADMIN_PASSWORD` line, remove the `#` before the seven `OIDC_` lines at the end and fill them in.
+3. Run `docker compose up -d`.
 
 ## How it runs
 

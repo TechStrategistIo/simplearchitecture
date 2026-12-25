@@ -33,7 +33,7 @@ import type { SessionStore, SessionUser } from './sessions.js';
 
 const loginStateMaxAgeSeconds = 10 * 60;
 
-/** How people sign in: with the OpenID Connect provider, or with local users (OIDC_ENABLED=false). */
+/** How people sign in: with the OpenID Connect provider, or with local users. */
 export type SignIn =
   { method: 'oidc'; oidc: OidcClient } | { method: 'local'; users: LocalUserService };
 

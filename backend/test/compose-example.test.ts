@@ -33,9 +33,10 @@ function settingsIn(commented: boolean): Map<string, string> {
 const settings = settingsIn(false);
 const switches = settingsIn(true);
 
-/** Sign-in: the provider's settings, or local users. The app checks whichever is used. */
+/** Sign-in: local users, or the provider's settings. The app checks whichever is used. */
 const signInSettings = [
   'OIDC_ENABLED',
+  'INITIAL_ADMIN_PASSWORD',
   'LOCAL_ADMIN_PASSWORD',
   ...productionSettings.filter((name) => name.startsWith('OIDC_')),
 ];
@@ -68,14 +69,19 @@ describe('the Docker Compose example', () => {
 
   it('has every variable it uses in example.env, as a placeholder with no value', () => {
     const used = new Set([...compose.matchAll(/\$\{([A-Z_]+)/g)].map((match) => match[1]));
+    // Passed on for hosts that still set them, but not offered: a new host needs neither.
+    used.delete('OIDC_ENABLED');
+    used.delete('LOCAL_ADMIN_PASSWORD');
     expect([...settings.keys(), ...switches.keys()].sort()).toEqual([...used].sort());
     for (const [name, value] of settings) expect(value, name).toMatch(/^<[^<>]+>$/);
   });
 
-  it('offers sign-in without a provider as two lines to switch on', () => {
-    expect([...switches.keys()]).toEqual(['OIDC_ENABLED', 'LOCAL_ADMIN_PASSWORD']);
-    expect(switches.get('OIDC_ENABLED')).toBe('false');
-    expect(switches.get('LOCAL_ADMIN_PASSWORD')).toMatch(/^<[^<>]+>$/);
+  it('starts with local users, and offers a provider as lines to switch on', () => {
+    expect(settings.has('INITIAL_ADMIN_PASSWORD')).toBe(true);
+    expect([...switches.keys()].sort()).toEqual(
+      productionSettings.filter((name) => name.startsWith('OIDC_')).sort(),
+    );
+    for (const [name, value] of switches) expect(value, name).toMatch(/^<[^<>]+>$/);
   });
 
   it('runs PostgreSQL 17 on a named volume, the image the container test and CI use', () => {
