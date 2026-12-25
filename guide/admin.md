@@ -81,7 +81,7 @@ When people sign in with Entra ID, the page also has an **Autonomous agents** se
 
 - **From** and **To** choose the days, in your browser's time zone, from midnight at the start of **From** to midnight at the end of **To**, even when the clocks change in between. Both are today when the page opens, and the range can be at most 31 days.
 - **Level** shows all entries, or only the more serious ones: **Info and above**, **Warnings and errors**, or **Errors only**.
-- **Show logs** loads the entries for what you chose. The page loads only when it opens and when you click it.
+- **Show logs** loads the entries for what you chose. The page loads only when it opens and when you click it. When the dates are wrong, focus moves to the date to correct, and nothing is loaded.
 
 The entries are shown as text, one per line, newest first: time, level, message and the entry's other fields. At most 1,000 entries are shown at a time, the newest; when more match, the page says so: narrow the dates or the level to see the rest.
 
