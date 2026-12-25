@@ -53,7 +53,8 @@ export interface LocalUser {
   email: string | null;
   /** The email address, or without one the user name they had before. For display. */
   signInName: string;
-  role: Role;
+  /** One or more, in the order of `roles`. They add up. */
+  roles: Role[];
   disabled: boolean;
   /** The next sign-in must choose a new password (a new user, or a reset). */
   mustChangePassword: boolean;
@@ -75,7 +76,8 @@ export interface NewLocalUserRequest {
   /** The full name. */
   name: string;
   email: string;
-  role: Role;
+  /** At least one. */
+  roles: Role[];
 }
 
 /**
@@ -93,7 +95,7 @@ export interface NewLocalUserResult extends LocalUserResult, FirstPasswordResult
 export interface UpdateLocalUserRequest {
   name?: string;
   email?: string;
-  role?: Role;
+  roles?: Role[];
   disabled?: boolean;
 }
 

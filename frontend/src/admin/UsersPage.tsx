@@ -15,9 +15,9 @@ import { Modal } from '../modelling/dialogs';
 import { AdminNav } from './AdminNav';
 
 /**
- * Admin → Users, with local users only: who can sign in (by email address), with which role. An Admin adds a user and
+ * Admin → Users, with local users only: who can sign in (by email address), with which roles. An Admin adds a user and
  * gets a random first password to pass on, which the user changes at their first sign-in; changes
- * their name, email, role or whether they can sign in; gives a new first password; or removes them.
+ * their name, email, roles or whether they can sign in; gives a new first password; or removes them.
  * The server keeps at least one enabled Admin.
  */
 
@@ -30,11 +30,11 @@ type Open =
   | { kind: 'first-password'; user: LocalUser; password: string }
   | { kind: 'remove'; user: LocalUser };
 
-/** What each role lets the user do. Roles add up: an Admin can also do all a Modeller can. */
+/** What each role lets the user do, next to what the roles it includes do. */
 const roleWords: Record<Role, string> = {
-  Admin: 'Manages models, users and settings, edits elements and reads',
-  Modeller: 'Edits elements and reads',
-  Viewer: 'Reads',
+  Admin: 'Manages models, users and settings',
+  Modeller: 'Changes elements, relationships and views',
+  Viewer: 'Reads models and views',
 };
 
 function message(error: unknown, fallback: string): string {
@@ -72,7 +72,7 @@ function UserDialog({
   const withoutEmail = user?.email === null;
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
-  const [role, setRole] = useState<Role>(user?.role ?? 'Viewer');
+  const [chosen, setChosen] = useState<Role[]>(user?.roles ?? ['Viewer']);
   const [enabled, setEnabled] = useState(!(user?.disabled ?? false));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,13 +85,17 @@ function UserDialog({
       setError('Enter a full name and an email address.');
       return;
     }
+    if (chosen.length === 0) {
+      setError('Choose at least one role.');
+      return;
+    }
     setSaving(true);
     setError(null);
     const call = editing
       ? updateLocalUser(user.id, {
           name,
           ...(email.trim() === '' ? {} : { email }),
-          role,
+          roles: chosen,
           disabled: !enabled,
         }).then((saved) => {
           onSaved(saved);
@@ -99,7 +103,7 @@ function UserDialog({
       : createLocalUser({
           name,
           email,
-          role,
+          roles: chosen,
         }).then((added) => {
           onSaved(added.user, added.password);
         });
@@ -123,7 +127,7 @@ function UserDialog({
           <h2 id="user-title">{editing ? `Edit ${user.name}` : 'Add user'}</h2>
           <p id="user-text">
             {editing
-              ? 'A new role, or turning sign-in off, signs the user out at once.'
+              ? 'Changing the roles, or turning sign-in off, signs the user out at once.'
               : 'You get a random first password to pass on. The user chooses their own at their first sign-in.'}
           </p>
           {error !== null && (
@@ -170,27 +174,35 @@ function UserDialog({
                 : 'What they sign in with.'}
             </p>
           </div>
-          <div className="field">
-            <label htmlFor="user-role">Role</label>
-            <select
-              id="user-role"
-              aria-describedby="user-role-hint"
-              value={role}
-              disabled={saving}
-              onChange={(event) => {
-                setRole(event.target.value as Role);
-              }}
-            >
-              {roles.map((each) => (
-                <option key={each} value={each}>
-                  {each}
-                </option>
-              ))}
-            </select>
-            <p className="hint" id="user-role-hint">
-              {roleWords[role]}.
+          <fieldset className="field role-choice" aria-describedby="user-roles-hint">
+            <legend>
+              Roles <span className="req">Required</span>
+            </legend>
+            {roles.map((each) => (
+              <label key={each} className="radio-row">
+                <input
+                  type="checkbox"
+                  aria-label={each}
+                  aria-describedby={`user-role-${each}`}
+                  checked={chosen.includes(each)}
+                  disabled={saving}
+                  onChange={(event) => {
+                    const { checked } = event.target;
+                    setChosen((now) =>
+                      roles.filter((role) => (role === each ? checked : now.includes(role))),
+                    );
+                  }}
+                />
+                {each}
+                <span className="muted" id={`user-role-${each}`}>
+                  {roleWords[each]}
+                </span>
+              </label>
+            ))}
+            <p className="hint" id="user-roles-hint">
+              Roles add up. Modeller includes what a Viewer can do, and Admin includes both.
             </p>
-          </div>
+          </fieldset>
           {editing && (
             <div className="field">
               <label className="radio-row" htmlFor="user-enabled">
@@ -382,7 +394,7 @@ export function UsersPage() {
             <h1 ref={heading} tabIndex={-1}>
               Users
             </h1>
-            <p>Who can sign in, and with which role.</p>
+            <p>Who can sign in, and with which roles.</p>
           </div>
           <button
             className="btn primary"
@@ -432,7 +444,7 @@ export function UsersPage() {
                 <tr>
                   <th scope="col">Full name</th>
                   <th scope="col">Email address</th>
-                  <th scope="col">Role</th>
+                  <th scope="col">Roles</th>
                   <th scope="col">Status</th>
                   <th scope="col">
                     <span className="vh">Actions</span>
@@ -455,7 +467,7 @@ export function UsersPage() {
                         </>
                       )}
                     </td>
-                    <td>{user.role}</td>
+                    <td>{user.roles.join(', ')}</td>
                     <td>{statusOf(user)}</td>
                     <td className="act">
                       <button

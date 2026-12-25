@@ -64,6 +64,11 @@ describe('local users from before email sign-in', () => {
     for (const name of ['admin', 'Both', 'made-up.both@example.com', 'made-up.name@example.com']) {
       expect((await users.signIn(name, password)).kind, name).toBe('signed-in');
     }
+    expect((await users.list()).map((user) => user.roles)).toEqual([
+      ['Admin'],
+      ['Admin'],
+      ['Admin'],
+    ]);
     expect((await users.list()).map(({ email, signInName }) => [email, signInName])).toEqual([
       [null, 'admin'],
       ['Made-Up.Both@example.com', 'Made-Up.Both@example.com'],

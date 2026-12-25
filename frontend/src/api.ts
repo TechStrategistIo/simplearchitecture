@@ -1217,7 +1217,8 @@ function isLocalUser(value: unknown): value is LocalUser {
     isString(value.name) &&
     isTextOrNull(value.email) &&
     isString(value.signInName) &&
-    isRole(value.role) &&
+    Array.isArray(value.roles) &&
+    value.roles.every(isRole) &&
     typeof value.disabled === 'boolean' &&
     typeof value.mustChangePassword === 'boolean' &&
     isTextOrNull(value.lockedUntil) &&

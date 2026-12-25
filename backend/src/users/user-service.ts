@@ -1,11 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  knownRoles,
   maxDisplayNameLength,
   maxPasswordLength,
   passwordProblem,
   roles,
   type LocalUser,
-  type Role,
 } from '@simplearchitecture/shared';
 import { z } from 'zod';
 import { OidcGrantRefused } from '../auth/oidc.js';
@@ -52,7 +52,7 @@ export class LocalSetupError extends Error {
   override name = 'LocalSetupError';
 }
 
-/** Ends a user's sessions, so a new role, a disabled account or a new password apply at once. */
+/** Ends a user's sessions, so new roles, a disabled account or a new password apply at once. */
 export interface SessionEnder {
   destroyForUser(userId: string, keepSessionId?: string): Promise<number>;
 }
@@ -78,7 +78,7 @@ interface UserRow {
   user_name: string | null;
   display_name: string;
   email: string | null;
-  role: string;
+  roles: string[];
   password_hash: string;
   must_change_password: boolean;
   disabled: boolean;
@@ -88,7 +88,7 @@ interface UserRow {
 }
 
 const columns =
-  'id, user_name, display_name, email, role, password_hash, must_change_password, disabled, failed_attempts, locked_until, created_at';
+  'id, user_name, display_name, email, roles, password_hash, must_change_password, disabled, failed_attempts, locked_until, created_at';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -108,7 +108,13 @@ const emailSchema = z
     z.email('Enter a valid email address.').max(maxEmailLength, 'The email address is too long.'),
   );
 const profileSchema = z.object({ name: nameSchema, email: emailSchema });
-const roleSchema = z.enum(roles, { error: 'Choose the role: Admin, Modeller or Viewer.' });
+const roleMessage = 'Choose at least one role: Admin, Modeller or Viewer.';
+const rolesSchema = z
+  .array(z.enum(roles, { error: roleMessage }), { error: roleMessage })
+  .min(1, roleMessage)
+  .max(roles.length, roleMessage)
+  // Each once, in a stable order.
+  .transform((chosen) => knownRoles(chosen));
 const passwordSchema = z
   .string({ error: 'Enter a password.' })
   .max(maxPasswordLength * 4, 'The password is too long.');
@@ -116,13 +122,13 @@ const passwordSchema = z
 const newUserSchema = z.strictObject({
   name: nameSchema,
   email: emailSchema,
-  role: roleSchema,
+  roles: rolesSchema,
 });
 const updateSchema = z
   .strictObject({
     name: nameSchema.optional(),
     email: emailSchema.optional(),
-    role: roleSchema.optional(),
+    roles: rolesSchema.optional(),
     disabled: z.boolean({ error: 'disabled must be true or false.' }).optional(),
   })
   .refine((change) => Object.keys(change).length > 0, 'Send at least one field to change.');
@@ -144,12 +150,12 @@ function checkPassword(password: string, signInName: string): void {
   if (problem !== undefined) throw new UserRequestError(422, problem);
 }
 
-function roleOf(row: UserRow): Role {
-  return (roles as readonly string[]).includes(row.role) ? (row.role as Role) : 'Viewer';
+function isActiveAdmin(row: UserRow): boolean {
+  return row.roles.includes('Admin') && !row.disabled;
 }
 
 function sessionUserOf(row: UserRow): SessionUser {
-  return { id: row.id, name: row.display_name, email: row.email, roles: [roleOf(row)] };
+  return { id: row.id, name: row.display_name, email: row.email, roles: knownRoles(row.roles) };
 }
 
 /** What the user signs in with: the email address, else the user name from before those. */
@@ -193,7 +199,7 @@ export class LocalUserService {
       name: row.display_name,
       email: row.email,
       signInName: signInNameOf(row),
-      role: roleOf(row),
+      roles: knownRoles(row.roles),
       disabled: row.disabled,
       mustChangePassword: row.must_change_password,
       lockedUntil: locked && row.locked_until !== null ? row.locked_until.toISOString() : null,
@@ -219,8 +225,8 @@ export class LocalUserService {
     if (problem !== undefined) throw new LocalSetupError(`INITIAL_ADMIN_PASSWORD: ${problem}`);
     // Another instance may be doing the same: the first one wins, the other changes nothing.
     await this.#db.query(
-      `insert into local_users (id, user_name, display_name, email, role, password_hash, must_change_password)
-       values ($1::uuid, $2, $3, null, 'Admin', $4, true)
+      `insert into local_users (id, user_name, display_name, email, roles, password_hash, must_change_password)
+       values ($1::uuid, $2, $3, null, array['Admin'], $4, true)
        on conflict (user_name) do nothing`,
       [
         randomUUID(),
@@ -304,10 +310,10 @@ export class LocalUserService {
     const hash = await hashPassword(password, this.#cost);
     try {
       const [row] = await this.#db.query<UserRow>(
-        `insert into local_users (id, display_name, email, role, password_hash, must_change_password)
-         values ($1::uuid, $2, $3, $4, $5, true)
+        `insert into local_users (id, display_name, email, roles, password_hash, must_change_password)
+         values ($1::uuid, $2, $3, $4::text[], $5, true)
          returning ${columns}`,
-        [randomUUID(), input.name, input.email, input.role, hash],
+        [randomUUID(), input.name, input.email, input.roles, hash],
       );
       if (row === undefined) throw new Error('insert returned no row');
       return { user: this.#toLocalUser(row), password };
@@ -322,7 +328,7 @@ export class LocalUserService {
    */
   async #keepAnAdmin(tx: Queryable, id: string): Promise<void> {
     const others = await tx.query<{ id: string }>(
-      `select id from local_users where role = 'Admin' and not disabled and id <> $1::uuid for update`,
+      `select id from local_users where 'Admin' = any(roles) and not disabled and id <> $1::uuid for update`,
       [id],
     );
     if (others.length === 0) {
@@ -333,7 +339,7 @@ export class LocalUserService {
     }
   }
 
-  /** An Admin changes a user's name, email, role or whether they can sign in. */
+  /** An Admin changes a user's name, email, roles or whether they can sign in. */
   async update(id: string, body: unknown, actorId: string): Promise<LocalUser> {
     const change = parsed(updateSchema, body);
     if (id === actorId && change.disabled === true) {
@@ -341,22 +347,24 @@ export class LocalUserService {
     }
     const saving = this.#db.transaction(async (tx) => {
       const current = await this.#get(tx, id, true);
-      const role = change.role ?? roleOf(current);
+      const before = knownRoles(current.roles);
+      const after = change.roles ?? before;
       const disabled = change.disabled ?? current.disabled;
-      const wasActiveAdmin = roleOf(current) === 'Admin' && !current.disabled;
-      if (wasActiveAdmin && (role !== 'Admin' || disabled)) await this.#keepAnAdmin(tx, id);
+      if (isActiveAdmin(current) && (!after.includes('Admin') || disabled)) {
+        await this.#keepAnAdmin(tx, id);
+      }
       const [updated] = await tx.query<UserRow>(
         `update local_users
-         set display_name = $2, email = $3, role = $4, disabled = $5, updated_at = now()
+         set display_name = $2, email = $3, roles = $4::text[], disabled = $5, updated_at = now()
          where id = $1::uuid
          returning ${columns}`,
-        [id, change.name ?? current.display_name, change.email ?? current.email, role, disabled],
+        [id, change.name ?? current.display_name, change.email ?? current.email, after, disabled],
       );
       if (updated === undefined) throw new UserRequestError(404, 'This user no longer exists.');
       return {
         row: updated,
-        // A new role or a disabled account applies at once: the user signs in again.
-        endSessions: role !== roleOf(current) || (disabled && !current.disabled),
+        // New roles or a disabled account apply at once: the user signs in again.
+        endSessions: after.join() !== before.join() || (disabled && !current.disabled),
       };
     });
     const { row, endSessions } = await saving.catch((error: unknown) => {
@@ -396,7 +404,7 @@ export class LocalUserService {
     if (id === actorId) throw new UserRequestError(409, "You can't remove your own account.");
     await this.#db.transaction(async (tx) => {
       const current = await this.#get(tx, id, true);
-      if (roleOf(current) === 'Admin' && !current.disabled) await this.#keepAnAdmin(tx, id);
+      if (isActiveAdmin(current)) await this.#keepAnAdmin(tx, id);
       await tx.query('delete from local_users where id = $1::uuid', [id]);
     });
     await this.#sessions.destroyForUser(id);
@@ -556,7 +564,11 @@ export class LocalUserService {
         const row = await this.#find(this.#db, userId);
         if (row === undefined) throw new OidcGrantRefused('the local user no longer exists');
         return {
-          user: { id: row.id, name: row.display_name, roles: row.disabled ? [] : [roleOf(row)] },
+          user: {
+            id: row.id,
+            name: row.display_name,
+            roles: row.disabled ? [] : knownRoles(row.roles),
+          },
           refreshToken: userId,
         };
       },

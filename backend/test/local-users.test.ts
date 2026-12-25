@@ -98,13 +98,13 @@ const emailOf = (key: string) => `${key}@example.com`;
 async function addUser(
   target: FastifyInstance,
   cookie: string,
-  user: { key: string; role: string; name?: string },
+  user: { key: string; roles: string[]; name?: string },
 ): Promise<LocalUser> {
   const email = emailOf(user.key);
   const res = await api(target, cookie, 'POST', '/api/users', {
     name: user.name ?? `Made-up ${user.key}`,
     email,
-    role: user.role,
+    roles: user.roles,
   });
   expect(res.statusCode, res.body).toBe(201);
   const added = res.json<{ user: LocalUser; password: string }>();
@@ -362,7 +362,7 @@ describe('the first start', () => {
     const cookie = await signInAdmin(target);
     expect((await method()).json()).toEqual({ method: 'local', firstSignIn: false });
     // Nor for a later user who still has a first password.
-    await addUser(target, cookie, { key: 'made-up-viewer', role: 'Viewer' });
+    await addUser(target, cookie, { key: 'made-up-viewer', roles: ['Viewer'] });
     const res = await login(target, { password: firstPasswordOf('made-up-viewer') });
     expect(res.statusCode).toBe(401);
   });
@@ -385,7 +385,7 @@ describe('local sign-in', () => {
   it('looks the same for an unknown user, a wrong password and a disabled account', async () => {
     const target = await localApp();
     const admin = await signInAdmin(target);
-    const viewer = await addUser(target, admin, { key: 'made-up-viewer', role: 'Viewer' });
+    const viewer = await addUser(target, admin, { key: 'made-up-viewer', roles: ['Viewer'] });
     await api(target, admin, 'PATCH', `/api/users/${viewer.id}`, { disabled: true });
     const answers = await Promise.all([
       login(target, { email: 'nobody@example.com', password: 'made-up-anything-at-all' }),
@@ -487,14 +487,14 @@ describe('Admin → Users', () => {
     const admin = await signInAdmin(target);
     const modeller = await addUser(target, admin, {
       key: 'made-up.modeller',
-      role: 'Modeller',
+      roles: ['Modeller'],
       name: 'Made-up Modeller',
     });
     expect(modeller).toMatchObject({
       name: 'Made-up Modeller',
       email: 'made-up.modeller@example.com',
       signInName: 'made-up.modeller@example.com',
-      role: 'Modeller',
+      roles: ['Modeller'],
       mustChangePassword: true,
       disabled: false,
     });
@@ -503,17 +503,17 @@ describe('Admin → Users', () => {
     const duplicate = await api(target, admin, 'POST', '/api/users', {
       email: 'MADE-UP.MODELLER@example.com',
       name: 'Another',
-      role: 'Viewer',
+      roles: ['Viewer'],
     });
     expect(duplicate.statusCode).toBe(409);
     expect(duplicate.json<{ message: string }>().message).toBe(
       'There is already a user with this email address.',
     );
     for (const body of [
-      { name: 'No address', role: 'Viewer' },
-      { name: 'Bad address', role: 'Viewer', email: 'made-up' },
-      { name: ' ', role: 'Viewer', email: 'made-up.blank@example.com' },
-      { name: 'Old', role: 'Viewer', email: 'made-up.old@example.com', userName: 'old' },
+      { name: 'No address', roles: ['Viewer'] },
+      { name: 'Bad address', roles: ['Viewer'], email: 'made-up' },
+      { name: ' ', roles: ['Viewer'], email: 'made-up.blank@example.com' },
+      { name: 'Old', roles: ['Viewer'], email: 'made-up.old@example.com', userName: 'old' },
     ]) {
       expect((await api(target, admin, 'POST', '/api/users', body)).statusCode).toBe(422);
     }
@@ -521,14 +521,14 @@ describe('Admin → Users', () => {
     const chosen = await api(target, admin, 'POST', '/api/users', {
       email: 'made-up-chosen@example.com',
       name: 'Chosen',
-      role: 'Viewer',
+      roles: ['Viewer'],
       password: 'made-up-chosen-password',
     });
     expect(chosen.statusCode).toBe(422);
     const unknownRole = await api(target, admin, 'POST', '/api/users', {
       email: 'made-up-root@example.com',
       name: 'Root',
-      role: 'Superuser',
+      roles: ['Superuser'],
     });
     expect(unknownRole.statusCode).toBe(422);
 
@@ -542,11 +542,11 @@ describe('Admin → Users', () => {
     expect((await me(target, cookie)).json<MeResponse>().roles).toEqual(['Modeller']);
     // A new role applies at once: the user signs in again.
     const changed = await api(target, admin, 'PATCH', `/api/users/${modeller.id}`, {
-      role: 'Viewer',
+      roles: ['Viewer'],
       email: 'made-up.new-address@example.com',
     });
     expect(changed.json<{ user: LocalUser }>().user).toMatchObject({
-      role: 'Viewer',
+      roles: ['Viewer'],
       email: 'made-up.new-address@example.com',
     });
     for (const [email, status] of [
@@ -579,7 +579,8 @@ describe('Admin → Users', () => {
     expect((await api(target, admin, 'DELETE', `/api/users/${modeller.id}`)).statusCode).toBe(204);
     expect((await api(target, admin, 'DELETE', `/api/users/${modeller.id}`)).statusCode).toBe(404);
     expect(
-      (await api(target, admin, 'PATCH', '/api/users/not-a-uuid', { role: 'Viewer' })).statusCode,
+      (await api(target, admin, 'PATCH', '/api/users/not-a-uuid', { roles: ['Viewer'] }))
+        .statusCode,
     ).toBe(404);
   });
 
@@ -591,7 +592,9 @@ describe('Admin → Users', () => {
     const self = users[0];
     if (self === undefined) throw new Error('no admin');
 
-    const demote = await api(target, admin, 'PATCH', `/api/users/${self.id}`, { role: 'Modeller' });
+    const demote = await api(target, admin, 'PATCH', `/api/users/${self.id}`, {
+      roles: ['Modeller'],
+    });
     expect(demote.statusCode).toBe(409);
     expect(demote.json<{ message: string }>().message).toContain('last enabled Admin');
     expect(
@@ -603,13 +606,45 @@ describe('Admin → Users', () => {
     );
 
     // With a second Admin, the first may step down.
-    const other = await addUser(target, admin, { key: 'made-up-second-admin', role: 'Admin' });
+    const other = await addUser(target, admin, { key: 'made-up-second-admin', roles: ['Admin'] });
     expect(
-      (await api(target, admin, 'PATCH', `/api/users/${self.id}`, { role: 'Modeller' })).statusCode,
+      (await api(target, admin, 'PATCH', `/api/users/${self.id}`, { roles: ['Modeller'] }))
+        .statusCode,
     ).toBe(200);
     expect((await me(target, admin)).statusCode).toBe(401);
     const second = await firstSignIn(target, 'made-up-second-admin');
     expect((await api(target, second, 'DELETE', `/api/users/${other.id}`)).statusCode).toBe(409);
+  });
+
+  it('gives a user several roles, at least one, and signs them out only when they change', async () => {
+    const target = await localApp();
+    const admin = await signInAdmin(target);
+    // Each once, in a stable order, whatever was sent.
+    const user = await addUser(target, admin, {
+      key: 'made-up-both',
+      roles: ['Viewer', 'Modeller'],
+    });
+    expect(user.roles).toEqual(['Modeller', 'Viewer']);
+    const cookie = await firstSignIn(target, 'made-up-both');
+    expect((await me(target, cookie)).json<MeResponse>()).toMatchObject({
+      roles: ['Modeller', 'Viewer'],
+      spaces: ['viewing', 'modelling'],
+    });
+    const change = (roles: unknown) =>
+      api(target, admin, 'PATCH', `/api/users/${user.id}`, { roles });
+    for (const roles of [[], ['Superuser'], ['Viewer', 'Superuser'], 'Viewer', null]) {
+      const res = await change(roles);
+      expect(res.statusCode, JSON.stringify(roles)).toBe(422);
+      expect(res.json<{ message: string }>().message).toContain('Choose at least one role');
+    }
+    expect((await change(['Viewer', 'Modeller', 'Viewer'])).json()).toMatchObject({
+      user: { roles: ['Modeller', 'Viewer'] },
+    });
+    expect((await me(target, cookie)).statusCode).toBe(200);
+    expect((await change(['Admin', 'Viewer'])).json()).toMatchObject({
+      user: { roles: ['Admin', 'Viewer'] },
+    });
+    expect((await me(target, cookie)).statusCode).toBe(401);
   });
 
   it('gives each new user a random first password, once, and never logs it', async () => {
@@ -621,7 +656,7 @@ describe('Admin → Users', () => {
       const res = await api(target, admin, 'POST', '/api/users', {
         email: emailOf(key),
         name: key,
-        role: 'Viewer',
+        roles: ['Viewer'],
       });
       expect(res.headers['cache-control']).toBe('no-store');
       answers.push(res.json<{ user: LocalUser; password: string }>());
@@ -644,7 +679,7 @@ describe('Admin → Users', () => {
   it('is for Admins only', async () => {
     const target = await localApp();
     const admin = await signInAdmin(target);
-    await addUser(target, admin, { key: 'made-up-modeller', role: 'Modeller' });
+    await addUser(target, admin, { key: 'made-up-modeller', roles: ['Modeller'] });
     const modeller = await firstSignIn(target, 'made-up-modeller');
     expect((await api(target, modeller, 'GET', '/api/users')).statusCode).toBe(403);
     expect(
@@ -652,7 +687,7 @@ describe('Admin → Users', () => {
         await api(target, modeller, 'POST', '/api/users', {
           email: 'made-up-sneaky@example.com',
           name: 'Sneaky',
-          role: 'Admin',
+          roles: ['Admin'],
         })
       ).statusCode,
     ).toBe(403);
@@ -688,7 +723,7 @@ describe('the routes with local users', () => {
   it('each have the access they should', async () => {
     const target = await localApp();
     const admin = await signInAdmin(target);
-    await addUser(target, admin, { key: 'made-up-viewer', role: 'Viewer' });
+    await addUser(target, admin, { key: 'made-up-viewer', roles: ['Viewer'] });
     const viewer = await firstSignIn(target, 'made-up-viewer');
     const expected: [string, string, number, number, number][] = [
       // method, url, signed out, Viewer, Admin
@@ -755,7 +790,7 @@ describe('AI agents with local users', () => {
   it('connect without a provider, and end when the user is disabled', async () => {
     const target = await localApp();
     const admin = await signInAdmin(target);
-    const user = await addUser(target, admin, { key: 'made-up-architect', role: 'Viewer' });
+    const user = await addUser(target, admin, { key: 'made-up-architect', roles: ['Viewer'] });
     const cookie = await firstSignIn(target, 'made-up-architect');
     const tokens = await connectAgent(target, cookie);
     expect((await mcp(target, tokens.access_token, 'tools/list')).statusCode).toBe(200);
@@ -769,7 +804,7 @@ describe('AI agents with local users', () => {
   it('end when the user is removed', async () => {
     const target = await localApp();
     const admin = await signInAdmin(target);
-    const user = await addUser(target, admin, { key: 'made-up-architect', role: 'Modeller' });
+    const user = await addUser(target, admin, { key: 'made-up-architect', roles: ['Modeller'] });
     const cookie = await firstSignIn(target, 'made-up-architect');
     const tokens = await connectAgent(target, cookie);
     await api(target, admin, 'DELETE', `/api/users/${user.id}`);

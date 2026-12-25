@@ -52,7 +52,7 @@ For a team that doesn't use an OpenID Connect provider: the app keeps its own us
 2. **Set `INITIAL_ADMIN_PASSWORD`** to a first password for the first Admin: 12 to 200 characters. On its first start, when there are no users yet, the app creates one Admin with this password. Without it, the app doesn't start and its log says why.
 3. **Open the app** and enter that password. Nobody has signed in yet, so the page asks for nothing else. The app then asks for your full name, your email address and a new password, which only you know. From then on, you sign in with your email address.
 4. **Remove `INITIAL_ADMIN_PASSWORD`** from the settings. Once there are users, it isn't read again; the log says so at each start until it is removed.
-5. **Add the team** under **Admin → Users** (see [The Admin space](admin.md#users)), each with their full name, email address and role. The app makes a random first password for each person and shows it to you once. Give it to them in person or by phone. They choose their own at their first sign-in.
+5. **Add the team** under **Admin → Users** (see [The Admin space](admin.md#users)), each with their full name, email address and one or more roles. The app makes a random first password for each person and shows it to you once. Give it to them in person or by phone. They choose their own at their first sign-in.
 
 `LOCAL_ADMIN_PASSWORD`, the name of this setting before 0.81.0, still works. `INITIAL_ADMIN_PASSWORD` is used when both are set.
 
@@ -64,7 +64,7 @@ How it is kept safe:
 - First passwords for new users, and after a reset, are random. The app shows each one once, to the Admin who asked for it.
 - Only a scrypt hash of each password is stored, never the password itself. Passwords never appear in the logs.
 - After 5 wrong passwords in a row, the account is locked for 15 minutes. A sign-in that fails says the same whether the email address is unknown, the password is wrong or the account is locked, so it gives nothing away. Each network address can try at most 10 times a minute.
-- A new role, a disabled account, a removed user or a new first password signs that person out at once. Their AI agents stop within about 5 minutes.
+- A change of roles, a disabled account, a removed user or a new first password signs that person out at once. Their AI agents stop within about 5 minutes.
 - There is always at least one enabled Admin: the last one can't lose the role, be disabled or be removed.
 - People sign in on the app's own page, over https. Use a strong, unique `INITIAL_ADMIN_PASSWORD`, and do the first sign-in soon after the first start.
 

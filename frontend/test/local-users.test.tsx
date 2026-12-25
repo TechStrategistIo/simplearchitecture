@@ -28,7 +28,7 @@ const madeUpUsers: LocalUser[] = [
     name: 'Made-up Admin',
     email: 'made-up.admin@example.com',
     signInName: 'made-up.admin@example.com',
-    role: 'Admin',
+    roles: ['Admin', 'Viewer'],
     disabled: false,
     mustChangePassword: false,
     lockedUntil: null,
@@ -39,7 +39,7 @@ const madeUpUsers: LocalUser[] = [
     name: 'Made-up Viewer',
     email: 'made-up.viewer@example.com',
     signInName: 'made-up.viewer@example.com',
-    role: 'Viewer',
+    roles: ['Viewer'],
     disabled: true,
     mustChangePassword: true,
     lockedUntil: null,
@@ -223,13 +223,14 @@ describe('Admin → Users', () => {
       return undefined;
     };
 
-  it('lists the users, with their role and whether they can sign in', async () => {
+  it('lists the users, with their roles and whether they can sign in', async () => {
     stubApi(localAdmin, usersApi());
     renderAt('/admin/users');
     const table = await screen.findByRole('table', { name: 'Users' });
     const rows = within(table).getAllByRole('row');
     expect(rows).toHaveLength(3);
     expect(rows[1]?.textContent).toContain('Made-up Admin');
+    expect(rows[1]?.textContent).toContain('Admin, Viewer');
     expect(rows[1]?.textContent).toContain('Active');
     expect(rows[2]?.textContent).toContain("Can't sign in");
     expect(screen.getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('/admin/users');
@@ -248,7 +249,19 @@ describe('Admin → Users', () => {
     fireEvent.change(within(dialog).getByLabelText(/^Email address/), {
       target: { value: 'made-up.viewer@example.com' },
     });
-    fireEvent.change(within(dialog).getByLabelText('Role'), { target: { value: 'Modeller' } });
+    // Viewer to start with; at least one role stays chosen.
+    const rolesGroup = within(dialog).getByRole('group', { name: /^Roles/ });
+    const viewer = within(rolesGroup).getByRole<HTMLInputElement>('checkbox', { name: 'Viewer' });
+    expect(viewer.checked).toBe(true);
+    fireEvent.click(viewer);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add user' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'Choose at least one role.',
+    );
+    expect(created).not.toHaveBeenCalled();
+    fireEvent.click(viewer);
+    fireEvent.click(within(rolesGroup).getByRole('checkbox', { name: 'Modeller' }));
+    await expectNoSeriousAxeViolations();
     // Nobody types a password for someone else.
     expect(within(dialog).queryByLabelText(/password/i)).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add user' }));
@@ -256,7 +269,7 @@ describe('Admin → Users', () => {
       expect(created).toHaveBeenCalledWith({
         name: 'Made-up Viewer',
         email: 'made-up.viewer@example.com',
-        role: 'Modeller',
+        roles: ['Modeller', 'Viewer'],
       });
     });
     const shown = await screen.findByRole('dialog', { name: 'First password for Made-up Viewer' });
@@ -296,7 +309,7 @@ describe('Admin → Users', () => {
     await waitFor(() => {
       expect(saved).toHaveBeenCalledWith({
         name: 'Made-up Viewer',
-        role: 'Viewer',
+        roles: ['Viewer'],
         disabled: true,
       });
     });
