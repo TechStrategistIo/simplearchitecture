@@ -40,8 +40,8 @@ COPY frontend/package.json frontend/
 RUN npm ci --omit=dev --workspace=backend --workspace=shared --no-audit --no-fund --ignore-scripts
 
 # --- Assemble only what runs, then check it: the build fails on any source map, type
-#     declaration, test, doc, .env or model data, or if the licence terms are missing
-#     (deploy/check-image-files.sh; CI checks the finished image again) ---
+#     declaration, test, doc, .env or model data (but the made-up demo model), or if the licence
+#     terms are missing (deploy/check-image-files.sh; CI checks the finished image again) ---
 FROM base AS app
 WORKDIR /out
 COPY --from=deps /app/node_modules node_modules
@@ -53,6 +53,8 @@ COPY --from=build /app/backend/dist backend/dist
 COPY --from=build /app/backend/migrations backend/migrations
 COPY --from=build /app/frontend/dist frontend/dist
 COPY config/oef-mapping.json config/oef-mapping.json
+# The made-up demo model a new database starts with.
+COPY samples/sample-insurance.jgf.json samples/sample-insurance.jgf.json
 COPY LICENSE LICENSE
 COPY deploy/prune-app.sh deploy/check-image-files.sh /tools/
 # The frontend workspace link points at nothing in the image.

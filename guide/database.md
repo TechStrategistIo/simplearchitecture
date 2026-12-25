@@ -46,6 +46,8 @@ Keep `DATABASE_URL` in the host's secret store: it holds the password. On Azure,
 
 The app creates and updates its tables itself, with migrations that run when it starts: only the missing ones, in one transaction, under a lock, so several containers starting at once are safe. Running them again changes nothing.
 
+The first run on a new, empty database also adds [a made-up demo model](admin.md#the-demo-model). Later runs and upgrades never add it.
+
 To run them by hand, as a one-off command with the same environment variables as the app (for example `docker run --rm --env-file <file> <image> <command>`):
 
 ```sh

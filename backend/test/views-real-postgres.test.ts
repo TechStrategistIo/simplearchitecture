@@ -17,8 +17,8 @@ import {
 // store and the node-postgres driver) to a real PostgreSQL server, and read back by a new app.
 //
 // Opt-in: set THROWAWAY_DATABASE_URL to a database made for this test, on this machine (for
-// example postgres://postgres@127.0.0.1:55432/postgres). The app runs every migration on it. The
-// test adds one made-up model and deletes it again; it changes nothing else. Never point it at a
+// example postgres://postgres@127.0.0.1:55432/postgres). The app runs every migration on it, and
+// adds the demo model when it is new. The test adds one made-up model and deletes it again; it changes nothing else. Never point it at a
 // database with real models in it.
 
 const url = process.env.THROWAWAY_DATABASE_URL;

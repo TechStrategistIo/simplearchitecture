@@ -13,7 +13,15 @@ With a sign-in provider, people and their roles aren't managed here: they come f
 - **Export**, on each row, downloads the model as a JSON Graph Format file.
 - **Delete** removes a model, with its views. It can't be undone, so export it first if you may need it.
 
-**Damaged models.** Every model is checked in full whenever it is read. A model that fails the check isn't shown in the model list; Admins see it here, by its id only, under **Damaged models**, and can delete it. The app never changes or removes it by itself.
+### The demo model
+
+A new database starts with one made-up model, **Quillfeather Mutual (sample)**, an invented insurer, so there is something to explore at the first sign-in. Everyone who can sign in sees it, and it works like any other model.
+
+The app adds it once, when it first creates its tables. Delete it when you no longer need it: it doesn't come back, and upgrading an existing database never adds it. Its extra properties (hosting and supplier on elements, protocol on relationships) stay on [Properties](#properties) after that, where you can delete them too.
+
+### Damaged models
+
+Every model is checked in full whenever it is read. A model that fails the check isn't shown in the model list; Admins see it here, by its id only, under **Damaged models**, and can delete it. The app never changes or removes it by itself.
 
 ## Properties
 

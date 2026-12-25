@@ -130,7 +130,8 @@ describe.concurrent('API process', { timeout: 0 }, () => {
   });
 
   // Opt-in, like views-real-postgres.test.ts (CI's check job sets it): a database made for tests,
-  // never one with real models. The API runs every migration on it and adds nothing else.
+  // never one with real models. The API runs every migration on it, and adds the demo model when
+  // it is new.
   const throwaway = process.env.THROWAWAY_DATABASE_URL;
   it.skipIf(throwaway === undefined)(
     'starts on a real PostgreSQL server, serves health, logs no credentials, and shuts down cleanly',

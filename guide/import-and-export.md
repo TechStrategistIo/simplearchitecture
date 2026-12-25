@@ -40,4 +40,4 @@ After an import, the result shows what was brought in and anything to check:
 
 ## Try it with the sample model
 
-The repository's `samples/` folder holds a made-up model, an invented insurer, as `sample-insurance.jgf.json` and as `sample-insurance.oef.xml`. Import either one to try the app without your own data.
+A new database already holds a made-up model, an invented insurer, to try the app without your own data: see [The demo model](admin.md#the-demo-model). The repository's `samples/` folder has the same model as `sample-insurance.jgf.json` and as `sample-insurance.oef.xml`. Import either one to try an import, or to get the model back after deleting it.

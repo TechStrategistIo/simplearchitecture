@@ -65,11 +65,15 @@ async function appliedMigrations(tx: Queryable): Promise<Map<string, string>> {
  * in `schema_migrations`. A migration with an upgrade step in code (`steps`, by file name) runs it
  * right after its SQL. Running it again changes nothing. Refuses a database that has a migration
  * this API doesn't know (it is newer), or whose applied file has since changed.
+ *
+ * `onNewDatabase` runs last, in the same transaction, only when no migration had ever been applied:
+ * so exactly once per database, however many API processes start at once.
  */
 export async function migrate(
   db: Db,
   migrations: readonly Migration[],
   steps: ReadonlyMap<string, UpgradeStep> = upgradeSteps,
+  onNewDatabase?: (tx: Queryable) => Promise<void>,
 ): Promise<number> {
   return db.transaction(async (tx) => {
     await tx.query('select pg_advisory_xact_lock($1::bigint)', [migrationLock]);
@@ -101,6 +105,7 @@ export async function migrate(
       );
       ran += 1;
     }
+    if (applied.size === 0) await onNewDatabase?.(tx);
     return ran;
   });
 }

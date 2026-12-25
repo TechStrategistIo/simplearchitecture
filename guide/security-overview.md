@@ -38,9 +38,9 @@ Treat the database, its backups and any exported model files (JGF) as confidenti
 
 ## What is in the image, and what is not
 
-The image holds the compiled backend, the built web app, the database migrations, the default import mapping, the backend's production dependencies and the licence terms (`LICENSE`, and the web app's `third-party-licenses.txt`). It is based on the official Node.js image for Alpine Linux, pinned by digest, with npm and other package managers removed.
+The image holds the compiled backend, the built web app, the database migrations, the default import mapping, the made-up demo model a new database starts with, the backend's production dependencies and the licence terms (`LICENSE`, and the web app's `third-party-licenses.txt`). It is based on the official Node.js image for Alpine Linux, pinned by digest, with npm and other package managers removed.
 
-It never holds source code, source maps, type declarations, tests, documents, `.env` files, the `.git` folder, model data or exports. The image build fails if any of them is there or the licence terms are missing, and CI checks the finished image again. Third-party packages keep their own files as published.
+It never holds source code, source maps, type declarations, tests, documents, `.env` files, the `.git` folder, real model data or exports. The image build fails if any of them is there or the licence terms are missing, and CI checks the finished image again. Third-party packages keep their own files as published.
 
 There are no secrets in the image. Every setting, the client secret, the session secret and the database password included, comes from environment variables that the host sets. On Azure Kubernetes Service, two optional settings replace the client secret and the database password with the pod's workload identity (see [Azure examples](azure.md#azure-kubernetes-service-with-workload-identity)). Its tokens and Entra ID's messages are never logged: a failure gives only Entra's error number.
 

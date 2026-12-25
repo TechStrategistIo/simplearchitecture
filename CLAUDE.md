@@ -8,7 +8,7 @@ An IT architecture modelling application. Architects build a relational model of
 - `backend/`: Node.js 26 and TypeScript, Fastify 5 and zod. Paths `/api/...`, `/auth/...`, `/mcp`, `/oauth/...`. Migrations are in `backend/migrations/`.
 - `shared/`: types and rules shared by the frontend and backend.
 - `metamodel/`: the default metamodel and its JSON Graph Format (JGF) example. Models are exchanged as JGF.
-- `samples/`: the made-up sample model for local runs.
+- `samples/`: the made-up sample model. Its JGF file is also the demo model that a new database starts with, so it is in the image.
 - `guide/`: the documentation (index `guide/README.md`), with release notes in `guide/releases/`.
 - Data is in PostgreSQL (`DATABASE_URL`); tests use PGlite. Sign-in is OpenID Connect with roles in the ID token. Delivery is one container image.
 

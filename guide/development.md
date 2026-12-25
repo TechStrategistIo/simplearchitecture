@@ -28,7 +28,7 @@ The web app passes `/api`, `/auth` and `/manifest.webmanifest` on to the API, so
 
 For AI agents, the dev server also passes on `/oauth`, `/mcp` and `/.well-known/oauth-*`, so the MCP address is `http://localhost:<FRONTEND_PORT>/mcp`. Claude Code accepts plain http on localhost.
 
-To try the app with made-up data, see [the sample model](import-and-export.md#try-it-with-the-sample-model).
+A new database starts with [a made-up demo model](admin.md#the-demo-model). A database from an older version doesn't get it: import [the sample model](import-and-export.md#try-it-with-the-sample-model) instead.
 
 Never commit `.env`, a secret or a model export: exports hold an organisation's data (`graph-export.json` is ignored).
 
@@ -66,7 +66,7 @@ shared/    Types shared by the web app and the API
 config/    The ArchiMate OEF import mapping
 guide/     This guide and the release notes
 metamodel/ The default metamodel and an example model in JSON Graph Format
-samples/   A made-up sample model to import, as JGF and as ArchiMate OEF (not in the image)
+samples/   A made-up sample model, as JGF (also the demo model in the image) and as ArchiMate OEF
 deploy/    The Docker Compose example and the image scripts: the contents check and the container test
 ```
 
