@@ -86,6 +86,15 @@ export function needsInteraction(error: unknown): boolean {
   );
 }
 
+/** The provider refused the app itself: a wrong or expired client secret, or an unknown client id. */
+export function clientRefused(error: unknown): boolean {
+  return (
+    error instanceof client.WWWAuthenticateChallengeError ||
+    (error instanceof client.ResponseBodyError &&
+      ['invalid_client', 'unauthorized_client'].includes(error.error))
+  );
+}
+
 type SecretMethod = 'client_secret_post' | 'client_secret_basic';
 
 /**
@@ -171,7 +180,7 @@ export class OidcClient {
     // would otherwise take a token from any tenant.
     if (metadata.issuer !== this.options.issuer) {
       throw new OidcProviderRefused(
-        `the provider names its issuer as ${metadata.issuer}, which is not exactly OIDC_ISSUER`,
+        `the provider names its issuer as ${metadata.issuer}, which is not exactly the issuer set (OIDC_ISSUER, or the issuer in Admin → Users & SSO)`,
       );
     }
     if (auth.method === 'federated') {

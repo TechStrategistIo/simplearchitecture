@@ -122,24 +122,31 @@ function keysUnavailable(error: unknown): boolean {
 
 export class AgentService {
   readonly #store: AgentStore;
-  readonly #entra: EntraAgents | undefined;
+  readonly #entra: () => Promise<EntraAgents | undefined>;
   readonly #now: () => number;
   readonly #log: OAuthLog;
-  #keys: Promise<JWTVerifyGetKey> | undefined;
+  /** The signing keys of each provider in use (it can change while the app runs). */
+  readonly #keys = new WeakMap<EntraAgents, Promise<JWTVerifyGetKey>>();
   /** The check at Graph in progress for each agent, in this process: one at a time. */
   readonly #checks = new Map<string, Promise<CheckOutcome>>();
   #timer: NodeJS.Timeout | undefined;
 
-  constructor(options: { db: Db; entra?: EntraAgents; now?: () => number; log: OAuthLog }) {
+  constructor(options: {
+    db: Db;
+    /** What agents need from Entra ID while people sign in with it, the same object each time. */
+    entra?: () => Promise<EntraAgents | undefined>;
+    now?: () => number;
+    log: OAuthLog;
+  }) {
     this.#store = new AgentStore(options.db);
-    this.#entra = options.entra;
+    this.#entra = options.entra ?? (() => Promise.resolve(undefined));
     this.#now = options.now ?? Date.now;
     this.#log = options.log;
   }
 
   /** Whether autonomous agents are accepted: people sign in with Entra ID. */
-  get enabled(): boolean {
-    return this.#entra !== undefined;
+  async enabled(): Promise<boolean> {
+    return (await this.#entra()) !== undefined;
   }
 
   /**
@@ -148,7 +155,7 @@ export class AgentService {
    * `blocked`, `unavailable` when the keys or Graph can't be read, or `unknown`.
    */
   async check(token: string): Promise<AgentTokenCheck> {
-    const entra = this.#entra;
+    const entra = await this.#entra();
     if (entra === undefined) return { kind: 'unknown' };
     const verified = await this.#verify(entra, token);
     if (verified.kind !== 'verified') return verified;
@@ -222,24 +229,28 @@ export class AgentService {
 
   /** The provider's keys, read from its jwks_uri and cached; a failed discovery is tried again. */
   #signingKeys(entra: EntraAgents): Promise<JWTVerifyGetKey> {
-    this.#keys ??= entra
+    const known = this.#keys.get(entra);
+    if (known !== undefined) return known;
+    const keys = entra
       .jwksUri()
       .then((uri) => createRemoteJWKSet(uri, { cooldownDuration: keysCooldownMs }))
       .catch((error: unknown) => {
-        this.#keys = undefined;
+        this.#keys.delete(entra);
         throw error;
       });
-    return this.#keys;
+    this.#keys.set(entra, keys);
+    return keys;
   }
 
   /** One check of an agent at Graph at a time in this process: later calls wait for it. */
   #checkOnce(entra: EntraAgents, objectId: string, appId: string): Promise<CheckOutcome> {
-    const running = this.#checks.get(objectId);
+    const key = `${entra.issuer} ${entra.clientId} ${objectId}`;
+    const running = this.#checks.get(key);
     if (running !== undefined) return running;
     const check = this.#checkAtGraph(entra, objectId, appId).finally(() => {
-      this.#checks.delete(objectId);
+      this.#checks.delete(key);
     });
-    this.#checks.set(objectId, check);
+    this.#checks.set(key, check);
     return check;
   }
 

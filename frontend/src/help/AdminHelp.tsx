@@ -26,7 +26,7 @@ export function AdminHelp() {
   return (
     <SpaceHelpPage
       space="admin"
-      lead="Admin holds the pages that manage the installation: Models, Properties, Users (without a sign-in provider), Database, Branding, Connected apps and Logs."
+      lead="Admin holds the pages that manage the installation: Models, Properties, Users & SSO, Database, Branding, Connected apps and Logs."
       pointer={pointer}
       keysIntro={
         <p>
@@ -38,14 +38,22 @@ export function AdminHelp() {
         <>
           <h3>People and roles</h3>
           <p>
-            With a sign-in provider, people and their roles aren&apos;t managed in the app. They
-            come from your organisation&apos;s sign-in provider.
+            <b>Users &amp; SSO</b> sets how people sign in: with single sign-on (SSO) through your
+            organisation&apos;s sign-in provider, or with local users. The <b>Enabled</b> switch
+            chooses.
           </p>
           <p>
-            Without one, <b>Users</b> lists who can sign in. Add a person with a role and a first
-            password, which they change at their first sign-in. Change their role, turn their
-            sign-in off, set a new first password, or remove them. A change to someone&apos;s role
-            or sign-in signs them out at once. There is always at least one enabled Admin.
+            For SSO, turn the switch on, fill in the provider&apos;s settings and choose{' '}
+            <b>Test and turn on</b>. You sign in at the provider, and SSO goes on when that gives
+            you the Admin role. Everyone else is then signed out. People and their roles come from
+            the provider. To turn SSO off, sign in as a local Admin when the app asks.
+          </p>
+          <p>
+            <b>Local users</b> lists who can sign in without SSO. Add a person with their full name,
+            email address and roles, and pass on the random first password you get, which they
+            change at their first sign-in. Change their roles, turn their sign-in off, give a new
+            first password, or remove them. A change to someone&apos;s roles or sign-in signs them
+            out at once. There is always at least one enabled Admin.
           </p>
 
           <h3>Models</h3>

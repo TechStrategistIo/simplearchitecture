@@ -2357,7 +2357,8 @@
   min-height: 24px;
 }
 
-.legend input.switch {
+.legend input.switch,
+.sso-switch input.switch {
   position: relative;
   flex: none;
   width: 28px;
@@ -2372,7 +2373,8 @@
     border-color var(--t-fast);
 }
 
-.legend input.switch::before {
+.legend input.switch::before,
+.sso-switch input.switch::before {
   content: '';
   position: absolute;
   top: 2px;
@@ -2386,17 +2388,20 @@
     background-color var(--t-fast);
 }
 
-.legend input.switch:checked {
+.legend input.switch:checked,
+.sso-switch input.switch:checked {
   border-color: var(--accent);
   background: var(--accent);
 }
 
-.legend input.switch:checked::before {
+.legend input.switch:checked::before,
+.sso-switch input.switch:checked::before {
   background: var(--on-accent);
   transform: translateX(12px);
 }
 
-.legend input.switch:focus-visible {
+.legend input.switch:focus-visible,
+.sso-switch input.switch:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

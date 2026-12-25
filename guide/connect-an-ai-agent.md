@@ -127,7 +127,7 @@ When you click **Allow**, your browser goes through your sign-in provider once m
 
 For Admins of SimpleArchitecture and of Microsoft Entra ID. An agent that runs on its own, such as a workflow in an automation tool, can call the MCP address with an identity of its own in Entra ID: a **Microsoft Entra Agent ID** (an agent identity), or any other service principal that uses the client credentials grant. No person signs in or allows it.
 
-- It works whenever people sign in to SimpleArchitecture with Entra ID: `OIDC_ISSUER` is `https://login.microsoftonline.com/<tenant id>/v2.0` (or a national cloud's sign-in address). There is no setting to turn on. With another sign-in provider, or with local users, such tokens are refused.
+- It works whenever people sign in to SimpleArchitecture with Entra ID: the issuer (`OIDC_ISSUER`, or the one under **Admin → Users & SSO**) is `https://login.microsoftonline.com/<tenant id>/v2.0` (or a national cloud's sign-in address). There is no setting to turn on. With another sign-in provider, or with local users, such tokens are refused.
 - An agent gets the **Viewer** or **Modeller** role at most. The Admin app role counts as Modeller, so an autonomous agent never gets `get_logs` or other Admin rights.
 - Its changes are recorded with the agent itself as the actor: its name in Entra ID followed by "(agent)", and its object id.
 - Agents acting for a signed-in person (the on-behalf-of flow) don't use this: they connect as described above, with the person's own sign-in.

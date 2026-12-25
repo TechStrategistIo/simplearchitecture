@@ -10,10 +10,12 @@ import Fastify, {
 import helmet from 'helmet';
 import type { AboutResponse } from '@simplearchitecture/shared';
 import { AboutService, loadAbout } from './about/about-service.js';
-import { providerRoles, registerAuth, roleClaimValues, type SignIn } from './auth/auth.js';
+import { registerAuth } from './auth/auth.js';
+import { roleClaimValues } from './auth/claims.js';
 import { OidcClient } from './auth/oidc.js';
 import { PostgresSessionStore } from './auth/postgres-sessions.js';
 import { defaultSessionTimeouts, type SessionTimeouts } from './auth/sessions.js';
+import { SsoService, type Provider } from './auth/sso-service.js';
 import { ConfigError, oidcClientAuth, type Config } from './config.js';
 import { DatabaseService } from './db/service.js';
 import { errorBody } from './errors.js';
@@ -50,30 +52,56 @@ import { mcpRoutes } from './routes/mcp.js';
 import { agentRoutes } from './routes/agents.js';
 import { oauthRoutes } from './routes/oauth.js';
 import { logRoutes } from './routes/logs.js';
+import { ssoRoutes } from './routes/sso.js';
 import { userRoutes } from './routes/users.js';
 import { LocalUserService } from './users/user-service.js';
 import type { PasswordCost } from './users/password.js';
 import { AppLogSink } from './logs/log-sink.js';
 import { LogService } from './logs/log-service.js';
 
-/**
- * What autonomous agents need when people sign in with Entra ID: `{ entra }`, or nothing (no
- * agents) for any other provider.
- */
-function entraAgents(
-  oidc: OidcClient,
-  config: Config,
-  options: AppOptions,
-  now: () => number,
-): { entra: EntraAgents } | Record<string, never> {
+/** The provider from the host's OIDC_* settings, or undefined without them. */
+function hostProvider(config: Config, options: AppOptions): Provider | undefined {
+  if (!config.OIDC_ENABLED) return undefined;
   const issuer = options.oidcIssuer ?? config.OIDC_ISSUER;
   const clientId = config.OIDC_CLIENT_ID;
-  if (issuer === undefined || clientId === undefined) return {};
-  const graphBase = options.graphBase ?? graphBaseFor(issuer);
-  if (graphBase === undefined) return {};
-  const scope = graphScope(graphBase);
+  if (issuer === undefined || clientId === undefined) {
+    throw new ConfigError('OIDC_ISSUER and OIDC_CLIENT_ID are required');
+  }
   return {
-    entra: {
+    issuer,
+    clientId,
+    rolesClaim: config.OIDC_ROLES_CLAIM,
+    roleValues: roleClaimValues(config),
+    oidc: new OidcClient({
+      issuer,
+      clientId,
+      clientAuth: oidcClientAuth(config),
+      redirectUri: config.AUTH_REDIRECT_URI,
+      allowInsecureRequests: options.allowInsecureOidcRequests ?? false,
+    }),
+  };
+}
+
+/**
+ * What autonomous agents need while people sign in with Entra ID, or undefined (no agents) for any
+ * other provider. Made once for each provider: it caches Graph's token and the app's roles.
+ */
+function entraAgents(
+  sso: SsoService,
+  options: AppOptions,
+  now: () => number,
+): () => Promise<EntraAgents | undefined> {
+  const made = new WeakMap<Provider, EntraAgents>();
+  return async () => {
+    const provider = await sso.provider();
+    if (provider === undefined) return undefined;
+    const known = made.get(provider);
+    if (known !== undefined) return known;
+    const { issuer, clientId, oidc, roleValues } = provider;
+    const graphBase = options.graphBase ?? graphBaseFor(issuer);
+    if (graphBase === undefined) return undefined;
+    const scope = graphScope(graphBase);
+    const entra: EntraAgents = {
       issuer,
       clientId,
       jwksUri: () => oidc.jwksUri(),
@@ -84,8 +112,10 @@ function entraAgents(
         now,
         ...(options.graphFetch === undefined ? {} : { fetch: options.graphFetch }),
       }),
-      roleValues: roleClaimValues(config),
-    },
+      roleValues,
+    };
+    made.set(provider, entra);
+    return entra;
   };
 }
 
@@ -347,43 +377,46 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const timeouts = options.sessionTimeouts ?? defaultSessionTimeouts;
   const sessions = new PostgresSessionStore(db, { timeouts, now, log: app.log });
 
-  // How people sign in: the OpenID Connect provider, or local users (OIDC_ENABLED=false), whose
-  // first user, `admin`, is made here from LOCAL_ADMIN_PASSWORD.
-  let signIn: SignIn;
-  if (config.OIDC_ENABLED) {
-    const issuer = options.oidcIssuer ?? config.OIDC_ISSUER;
-    if (issuer === undefined || config.OIDC_CLIENT_ID === undefined) {
-      throw new ConfigError('OIDC_ISSUER and OIDC_CLIENT_ID are required');
+  // How people sign in: with the provider in the host's OIDC_* settings, or else as an Admin chose
+  // in the app: local users (the start), whose first Admin is made here from
+  // INITIAL_ADMIN_PASSWORD, or SSO with the settings in the database.
+  const users = new LocalUserService({
+    db,
+    sessions,
+    now,
+    ...(options.passwordCost === undefined ? {} : { passwordCost: options.passwordCost }),
+  });
+  const recovery = !config.OIDC_ENABLED && config.SSO_RECOVERY === true;
+  const sso = new SsoService({
+    db,
+    log: app.log,
+    users,
+    hostProvider: hostProvider(config, options),
+    recovery,
+    sessionSecret: config.SESSION_SECRET,
+    redirectUri: config.AUTH_REDIRECT_URI,
+    allowInsecureRequests: options.allowInsecureOidcRequests ?? false,
+  });
+  if (!config.OIDC_ENABLED) {
+    if (recovery) {
+      app.log.warn(
+        { audit: 'sso-recovery', turnedOff: await sso.recover() },
+        'SSO_RECOVERY: SSO is off and stays off, people sign in with local users; remove the setting when an Admin can sign in',
+      );
     }
-    signIn = {
-      method: 'oidc',
-      oidc: new OidcClient({
-        issuer,
-        clientId: config.OIDC_CLIENT_ID,
-        clientAuth: oidcClientAuth(config),
-        redirectUri: config.AUTH_REDIRECT_URI,
-        allowInsecureRequests: options.allowInsecureOidcRequests ?? false,
-      }),
-    };
-  } else {
-    const users = new LocalUserService({
-      db,
-      sessions,
-      now,
-      ...(options.passwordCost === undefined ? {} : { passwordCost: options.passwordCost }),
-    });
-    const setup = await users.ensureDefaultAdmin(config.LOCAL_ADMIN_PASSWORD);
+    // LOCAL_ADMIN_PASSWORD: the setting's older name.
+    const initialPassword = config.INITIAL_ADMIN_PASSWORD ?? config.LOCAL_ADMIN_PASSWORD;
+    const setup = await users.ensureDefaultAdmin(initialPassword, recovery);
     if (setup === 'created') {
       app.log.warn(
         { audit: 'default-admin-created' },
-        'local sign-in: created the user "admin" with LOCAL_ADMIN_PASSWORD; its first sign-in chooses a new password',
+        'local sign-in: created an Admin with INITIAL_ADMIN_PASSWORD; their first sign-in gives a full name, an email address and a new password',
       );
-    } else if (config.LOCAL_ADMIN_PASSWORD !== undefined) {
+    } else if (initialPassword !== undefined) {
       app.log.info(
-        'local sign-in: LOCAL_ADMIN_PASSWORD is not used (there are users) and can be removed',
+        'local sign-in: INITIAL_ADMIN_PASSWORD (or LOCAL_ADMIN_PASSWORD) is not used (there are users) and can be removed',
       );
     }
-    signIn = { method: 'local', users };
   }
 
   // AI agents (MCP) connect through the app's own OAuth server. The user's roles are read again
@@ -394,8 +427,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     now,
     log: app.log,
     sessionSecret: config.SESSION_SECRET,
-    provider:
-      signIn.method === 'oidc' ? providerRoles(signIn.oidc, config) : signIn.users.roleSource(),
+    provider: sso.roleSource(),
   });
   oauth.startSweeping();
   app.addHook('onClose', () => {
@@ -409,7 +441,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     db,
     now,
     log: app.log,
-    ...(signIn.method === 'oidc' ? entraAgents(signIn.oidc, config, options, now) : {}),
+    entra: entraAgents(sso, options, now),
   });
   agents.startSweeping();
   app.addHook('onClose', () => {
@@ -419,9 +451,10 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // 3. Auth: sessions, the CSRF check and the access guard on every route, and /auth/*.
   sessions.startSweeping();
   app.addHook('onClose', () => sessions.close());
-  const { startAgentSignIn } = await registerAuth(app, {
+  const { startAgentSignIn, startSession, startSsoTest } = await registerAuth(app, {
     config,
-    signIn,
+    sso,
+    users,
     sessions,
     now,
     mcpGuard: mcpTokenGuard(oauth, now, agents),
@@ -433,8 +466,9 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const about = options.about ?? loadAbout({ nodeEnv: config.NODE_ENV });
   app.log.info(about, 'code version');
   await app.register(aboutRoutes(new AboutService(about)));
-  await app.register(meRoutes(signIn.method));
-  if (signIn.method === 'local') await app.register(userRoutes(signIn.users, now));
+  await app.register(meRoutes(sso));
+  await app.register(userRoutes(users, sso, now));
+  await app.register(ssoRoutes(sso, { startSession, startSsoTest }, now));
   await app.register(spaceRoutes);
   // One upload budget per user across all upload routes (see rate-limit.ts).
   const uploads = uploadLimit(now);

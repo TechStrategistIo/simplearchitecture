@@ -1,9 +1,9 @@
 import cookie from '@fastify/cookie';
 import {
-  roles,
+  spacesForRoles,
   type ApiError,
-  type Role,
   type SignInMethodResponse,
+  type SsoTestOutcome,
 } from '@simplearchitecture/shared';
 import type {
   FastifyInstance,
@@ -14,32 +14,31 @@ import type {
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import { escapeHtml } from '../html.js';
-import type { OAuthService, PendingConsent, RoleSource } from '../mcp-auth/oauth-service.js';
+import type { OAuthService, PendingConsent } from '../mcp-auth/oauth-service.js';
 import { rateLimit, RateLimiter, signInBusyPath, signInsPerMinute } from '../rate-limit.js';
 import type { LocalUserService } from '../users/user-service.js';
 import { enforceAccessOnAllRoutes } from './access.js';
+import { describeError, userFromClaims } from './claims.js';
 import { localAgentSignIn, localSignInRoutes } from './local-sign-in.js';
 import {
   needsInteraction,
   OidcProviderRefused,
-  type IdTokenClaims,
   type LoginChecks,
   type OidcClient,
   type ProviderTokens,
 } from './oidc.js';
 import { safeReturnPath } from './return-to.js';
 import { Sealer } from './seal.js';
-import type { SessionStore, SessionUser } from './sessions.js';
+import type { Session, SessionStore, SessionUser } from './sessions.js';
+import type { Provider, SsoService } from './sso-service.js';
 
 const loginStateMaxAgeSeconds = 10 * 60;
 
-/** How people sign in: with the OpenID Connect provider, or with local users (OIDC_ENABLED=false). */
-export type SignIn =
-  { method: 'oidc'; oidc: OidcClient } | { method: 'local'; users: LocalUserService };
-
 export interface AuthDependencies {
   config: Config;
-  signIn: SignIn;
+  /** How people sign in now: with a provider or with local users. It can change while running. */
+  sso: SsoService;
+  users: LocalUserService;
   sessions: SessionStore;
   now: () => number;
   /** Checks the access token on the MCP endpoint (see mcp-auth/). */
@@ -65,6 +64,25 @@ export type StartAgentSignIn = (
   pending: PendingConsent,
 ) => Promise<AgentConfirmation>;
 
+/**
+ * Starts a session for a user who has just proved who they are, in place of the one the browser
+ * brought. `revision` is the way of signing in they used (ActiveSignIn): false, and no session, when
+ * that has changed meanwhile.
+ */
+export type StartSession = (
+  request: FastifyRequest,
+  reply: FastifyReply,
+  user: SessionUser,
+  revision: string,
+) => Promise<boolean>;
+
+/** Starts an Admin's test sign-in with SSO settings: the provider's address for the browser. */
+export type StartSsoTest = (
+  request: FastifyRequest,
+  reply: FastifyReply,
+  body: unknown,
+) => Promise<string>;
+
 interface CookieNames {
   session: string;
   login: string;
@@ -79,50 +97,6 @@ export function cookieNames(secure: boolean): CookieNames {
   return secure
     ? { session: '__Host-sa_session', login: '__Host-sa_login' }
     : { session: 'sa_session', login: 'sa_login' };
-}
-
-/** The claim value that gives each role (OIDC_ROLE_* in the configuration). */
-export function roleClaimValues(config: Config): Record<Role, string> {
-  return {
-    Admin: config.OIDC_ROLE_ADMIN,
-    Modeller: config.OIDC_ROLE_MODELLER,
-    Viewer: config.OIDC_ROLE_VIEWER,
-  };
-}
-
-export function userFromClaims(
-  claims: IdTokenClaims,
-  rolesClaim: string,
-  roleValues: Record<Role, string>,
-): SessionUser {
-  const text = (value: unknown): string | undefined =>
-    typeof value === 'string' && value.trim() !== '' ? value : undefined;
-  // One top-level claim by its exact name, a list or a single text (never split). Own properties
-  // only, so a name like `constructor` finds nothing. Anything else matches no role.
-  const value = Object.hasOwn(claims, rolesClaim) ? claims[rolesClaim] : undefined;
-  const claimed: unknown[] = Array.isArray(value) ? value : [value];
-  const email = text(claims.email) ?? text(claims.preferred_username) ?? null;
-  return {
-    id: text(claims.oid) ?? claims.sub,
-    name: text(claims.name) ?? email ?? 'Signed-in user',
-    email,
-    // Known roles only, in a stable order. Unknown roles are ignored (no access).
-    roles: roles.filter((role) => claimed.includes(roleValues[role])),
-  };
-}
-
-/** The user's roles as the provider says now, for an AI agent's connection (see mcp-auth/). */
-export function providerRoles(oidc: OidcClient, config: Config): RoleSource {
-  const roleValues = roleClaimValues(config);
-  return {
-    async refresh(refreshToken) {
-      const tokens = await oidc.refresh(refreshToken);
-      return {
-        user: userFromClaims(tokens.claims, config.OIDC_ROLES_CLAIM, roleValues),
-        refreshToken: tokens.refreshToken ?? refreshToken,
-      };
-    },
-  };
 }
 
 /** An allowed agent request on its way through the provider: what the login state carries. */
@@ -148,7 +122,17 @@ const agentConsentSchema = z.object({
 
 type AgentConsent = z.infer<typeof agentConsentSchema>;
 
-type LoginState = LoginChecks & { expiresAt: number; returnTo?: unknown; agent?: unknown };
+/** An Admin's test of SSO settings (see SsoService.startTest). */
+const ssoTestSchema = z.object({ draftId: z.string(), userId: z.string() });
+
+type LoginState = LoginChecks & {
+  expiresAt: number;
+  /** The way of signing in when this began (ActiveSignIn). Not for a test of SSO settings. */
+  revision?: unknown;
+  returnTo?: unknown;
+  agent?: unknown;
+  ssoTest?: unknown;
+};
 
 function isLoginState(value: unknown): value is LoginState {
   if (typeof value !== 'object' || value === null) return false;
@@ -159,14 +143,6 @@ function isLoginState(value: unknown): value is LoginState {
     typeof v.nonce === 'string' &&
     typeof v.expiresAt === 'number'
   );
-}
-
-/** Names openid-client errors in logs without dumping response bodies or claims. */
-function describeError(error: unknown): { name: string; code?: unknown; message: string } {
-  if (error instanceof Error) {
-    return { name: error.name, code: (error as { code?: unknown }).code, message: error.message };
-  }
-  return { name: 'UnknownError', message: 'non-Error thrown' };
 }
 
 /**
@@ -198,8 +174,12 @@ function leavingForEndSessionPage(endSession: URL): string {
 export async function registerAuth(
   app: FastifyInstance,
   deps: AuthDependencies,
-): Promise<{ startAgentSignIn: StartAgentSignIn }> {
-  const { config, sessions, now } = deps;
+): Promise<{
+  startAgentSignIn: StartAgentSignIn;
+  startSession: StartSession;
+  startSsoTest: StartSsoTest;
+}> {
+  const { config, sessions, now, sso, users } = deps;
   const names = cookieNames(config.COOKIE_SECURE);
   const cookieOptions = {
     httpOnly: true,
@@ -207,7 +187,6 @@ export async function registerAuth(
     secure: config.COOKIE_SECURE,
     path: '/',
   } as const;
-  const signInMethod = deps.signIn.method;
   const webHome = `${config.WEB_ORIGIN}/`;
   // Fixed failure page on the web origin; nothing from the request goes into a redirect.
   const signInFailed = `${config.WEB_ORIGIN}/?signin=failed`;
@@ -256,26 +235,43 @@ export async function registerAuth(
   app.get<{ Reply: SignInMethodResponse }>(
     '/api/sign-in-method',
     { config: { access: 'public' } },
-    () => ({ method: signInMethod }),
+    async (_request, reply) => {
+      const { method } = await sso.current();
+      void reply.header('cache-control', 'no-store');
+      return { method, firstSignIn: method === 'local' && (await users.awaitsFirstSignIn()) };
+    },
   );
 
-  if (deps.signIn.method === 'local') {
-    await app.register(
-      localSignInRoutes({
-        config,
-        users: deps.signIn.users,
-        sessions,
-        now,
-        sessionCookie: names.session,
-        cookieOptions,
-        signInLimit,
-      }),
-    );
-    return { startAgentSignIn: localAgentSignIn(deps.signIn.users, deps.oauth) };
-  }
-  const { oidc } = deps.signIn;
+  const startSession: StartSession = async (request, reply, user, revision) => {
+    // Session fixation defence: drop any session the browser brought, then issue a fresh id.
+    const previous = request.cookies[names.session];
+    if (previous !== undefined) await sessions.destroy(previous);
+    const session = await sessions.create(user);
+    // Checked after the session is there: a change of the way of signing in ends the sessions from
+    // before it, so one made in that moment is ended there or here.
+    if ((await sso.current()).revision !== revision) {
+      await sessions.destroy(session.id);
+      reply.clearCookie(names.session, cookieOptions);
+      return false;
+    }
+    reply.setCookie(names.session, session.id, {
+      ...cookieOptions,
+      maxAge: Math.floor(sessions.timeouts.absoluteMs / 1000),
+    });
+    return true;
+  };
+
+  await app.register(localSignInRoutes({ sso, users, now, startSession }));
+
   const loginSealer = new Sealer(config.SESSION_SECRET, 'login-state');
-  const roleValues = roleClaimValues(config);
+  /** Keeps what a round trip through the provider needs in the browser, sealed, for 10 minutes. */
+  const holdLogin = (reply: FastifyReply, state: Omit<LoginState, 'expiresAt'>): void => {
+    const sealed = loginSealer.seal(
+      { ...state, expiresAt: now() + loginStateMaxAgeSeconds * 1000 },
+      names.login,
+    );
+    reply.setCookie(names.login, sealed, { ...cookieOptions, maxAge: loginStateMaxAgeSeconds });
+  };
 
   /**
    * An AI agent's consent goes through the provider once more, asking for a refresh token
@@ -285,20 +281,15 @@ export async function registerAuth(
    */
   const startAgent = async (
     reply: FastifyReply,
+    provider: Provider,
+    revision: string,
     agent: AgentConsent,
   ): Promise<{ location: string; commit: () => void }> => {
-    const start = await oidc.startLogin({ refreshScope: true, silent: agent.silent });
-    const sealed = loginSealer.seal(
-      { ...start.checks, expiresAt: now() + loginStateMaxAgeSeconds * 1000, agent },
-      names.login,
-    );
+    const start = await provider.oidc.startLogin({ refreshScope: true, silent: agent.silent });
     return {
       location: start.url.href,
       commit: () => {
-        reply.setCookie(names.login, sealed, {
-          ...cookieOptions,
-          maxAge: loginStateMaxAgeSeconds,
-        });
+        holdLogin(reply, { ...start.checks, revision, agent });
       },
     };
   };
@@ -307,20 +298,22 @@ export async function registerAuth(
   const finishAgent = async (
     request: FastifyRequest,
     reply: FastifyReply,
+    provider: Provider,
+    revision: string,
     search: string,
     state: LoginState,
     agent: AgentConsent,
   ): Promise<FastifyReply> => {
     let tokens: ProviderTokens;
     try {
-      tokens = await oidc.finishLogin(search, state);
+      tokens = await provider.oidc.finishLogin(search, state);
     } catch (error) {
       if (agent.silent && needsInteraction(error)) {
         // The provider needs the user (to sign in, or to agree to offline_access): ask again, with
         // its page this time.
         let again: Awaited<ReturnType<typeof startAgent>> | undefined;
         try {
-          again = await startAgent(reply, { ...agent, silent: false });
+          again = await startAgent(reply, provider, revision, { ...agent, silent: false });
         } catch (restart) {
           request.log.warn({ reason: describeError(restart) }, 'agent sign-in not restarted');
         }
@@ -333,12 +326,47 @@ export async function registerAuth(
       }
       return reply.redirect(await deps.oauth.finishConsent(agent.pending, undefined), 302);
     }
-    const user = userFromClaims(tokens.claims, config.OIDC_ROLES_CLAIM, roleValues);
+    const user = userFromClaims(tokens.claims, provider.rolesClaim, provider.roleValues);
     const location = await deps.oauth.finishConsent(agent.pending, {
       user,
       refreshToken: tokens.refreshToken,
     });
     return reply.redirect(location, 302);
+  };
+
+  /** The live session of the browser on a public route, where none is loaded. */
+  const sessionOf = async (request: FastifyRequest): Promise<Session | undefined> => {
+    const id = request.cookies[names.session];
+    return id === undefined ? undefined : sessions.touch(id);
+  };
+
+  /** The callback of an Admin's test of SSO settings: back to Admin → Users & SSO with how it went. */
+  const finishSsoTest = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    search: string,
+    state: LoginState,
+  ): Promise<FastifyReply> => {
+    const back = (outcome: SsoTestOutcome) =>
+      reply.redirect(`${config.WEB_ORIGIN}/admin/users?sso=${outcome}`, 302);
+    const test = ssoTestSchema.safeParse(state.ssoTest);
+    // Only for the Admin who began it, still signed in: their session is how the app knows them.
+    const session = await sessionOf(request);
+    if (
+      !test.success ||
+      session?.user.id !== test.data.userId ||
+      !spacesForRoles(session.user.roles).includes('admin')
+    ) {
+      request.log.warn('SSO test refused: not the Admin who began it');
+      return back('expired');
+    }
+    const result = await sso.finishTest(test.data.draftId, search, state, session.user);
+    if (result.outcome === 'on') {
+      // From here on they are signed in as the provider knows them.
+      const { revision } = await sso.current();
+      await startSession(request, reply, result.user, revision);
+    }
+    return back(result.outcome);
   };
 
   await app.register(async (auth) => {
@@ -354,9 +382,19 @@ export async function registerAuth(
       '/auth/login',
       { config: { access: 'public', rateLimit: signInLimit } },
       async (request, reply) => {
+        const active = await sso.current();
+        if (active.method === 'local') {
+          // The form is the web app's own page: back to where the link pointed, and the page asks
+          // for the email address and password there.
+          return reply.redirect(
+            `${config.WEB_ORIGIN}${safeReturnPath(request.query.returnTo)}`,
+            302,
+          );
+        }
         let start: Awaited<ReturnType<OidcClient['startLogin']>>;
         try {
-          start = await oidc.startLogin();
+          if (active.provider === undefined) throw new Error('the client secret can not be read');
+          start = await active.provider.oidc.startLogin();
         } catch (error) {
           request.log.error(
             { reason: describeError(error) },
@@ -373,15 +411,11 @@ export async function registerAuth(
         }
         // Where to go back to afterwards travels in the sealed login-state cookie only: never in
         // the session, and never to the provider.
-        const sealed = loginSealer.seal(
-          {
-            ...start.checks,
-            expiresAt: now() + loginStateMaxAgeSeconds * 1000,
-            returnTo: safeReturnPath(request.query.returnTo),
-          },
-          names.login,
-        );
-        reply.setCookie(names.login, sealed, { ...cookieOptions, maxAge: loginStateMaxAgeSeconds });
+        holdLogin(reply, {
+          ...start.checks,
+          revision: active.revision,
+          returnTo: safeReturnPath(request.query.returnTo),
+        });
         return reply.redirect(start.url.href, 302);
       },
     );
@@ -401,6 +435,18 @@ export async function registerAuth(
 
         const queryStart = request.url.indexOf('?');
         const search = queryStart === -1 ? '' : request.url.slice(queryStart);
+        if (state.ssoTest !== undefined) return finishSsoTest(request, reply, search, state);
+
+        const active = await sso.current();
+        if (
+          active.method !== 'oidc' ||
+          active.provider === undefined ||
+          active.revision !== state.revision
+        ) {
+          request.log.warn('sign-in rejected: the way of signing in changed meanwhile');
+          return reply.redirect(signInFailed, 302);
+        }
+        const { provider, revision } = active;
         if (state.agent !== undefined) {
           const agent = agentConsentSchema.safeParse(state.agent);
           if (!agent.success) {
@@ -408,25 +454,20 @@ export async function registerAuth(
             return reply.redirect(signInFailed, 302);
           }
           // The browser session is left as it is: this sign-in is for the agent only.
-          return finishAgent(request, reply, search, state, agent.data);
+          return finishAgent(request, reply, provider, revision, search, state, agent.data);
         }
-        let claims: IdTokenClaims;
+        let user: SessionUser;
         try {
-          ({ claims } = await oidc.finishLogin(search, state));
+          const { claims } = await provider.oidc.finishLogin(search, state);
+          user = userFromClaims(claims, provider.rolesClaim, provider.roleValues);
         } catch (error) {
           request.log.warn({ reason: describeError(error) }, 'sign-in rejected');
           return reply.redirect(signInFailed, 302);
         }
-
-        // Session fixation defence: drop any session the browser brought, then issue a fresh id.
-        const previous = request.cookies[names.session];
-        if (previous !== undefined) await sessions.destroy(previous);
-        const user = userFromClaims(claims, config.OIDC_ROLES_CLAIM, roleValues);
-        const session = await sessions.create(user);
-        reply.setCookie(names.session, session.id, {
-          ...cookieOptions,
-          maxAge: Math.floor(sessions.timeouts.absoluteMs / 1000),
-        });
+        if (!(await startSession(request, reply, user, revision))) {
+          request.log.warn('sign-in rejected: the way of signing in changed meanwhile');
+          return reply.redirect(signInFailed, 302);
+        }
         request.log.info({ userId: user.id, roles: user.roles }, 'signed in');
         // Checked again: the cookie is sealed, but a path that isn't allowed never becomes a redirect.
         return reply.redirect(`${config.WEB_ORIGIN}${safeReturnPath(state.returnTo)}`, 302);
@@ -441,17 +482,32 @@ export async function registerAuth(
 
       let endSession: URL | null = null;
       try {
-        endSession = await oidc.logoutUrl();
+        endSession = (await (await sso.provider())?.oidc.logoutUrl()) ?? null;
       } catch (error) {
         request.log.warn({ reason: describeError(error) }, 'end-session address unavailable');
       }
-      // No address (a provider need not have one) or none known: the app's own session has ended.
+      // Local users, no address (a provider need not have one) or none known: the app's own session
+      // has ended.
       if (endSession === null) return reply.redirect(webHome, 303);
       return reply.type('text/html; charset=utf-8').send(leavingForEndSessionPage(endSession));
     });
   });
 
+  const localAgent = localAgentSignIn(users, deps.oauth);
   return {
-    startAgentSignIn: (reply, pending) => startAgent(reply, { pending, silent: true }),
+    startAgentSignIn: async (reply, pending) => {
+      const active = await sso.current();
+      if (active.method === 'local') return localAgent(reply, pending);
+      if (active.provider === undefined) throw new Error('the client secret can not be read');
+      return startAgent(reply, active.provider, active.revision, { pending, silent: true });
+    },
+    startSession,
+    startSsoTest: async (request, reply, body) => {
+      const { session } = request;
+      if (!session) throw new Error('SSO test started without a session');
+      const { location, checks, draftId } = await sso.startTest(body);
+      holdLogin(reply, { ...checks, ssoTest: { draftId, userId: session.user.id } });
+      return location.href;
+    },
   };
 }

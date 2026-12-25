@@ -17,7 +17,7 @@ SimpleArchitecture is a web app for modelling your IT landscape. You record your
 - **List and find** elements in the catalog, with search, filters and a CSV download.
 - **Import** ArchiMate exchange files (OEF) and JSON Graph Format files, and **export** JSON Graph Format.
 - **Ask an AI agent:** agents such as Claude can read the models you can see, through the app's MCP endpoint, and for a Modeller add and change elements and relationships.
-- **Sign in** with your own OpenID Connect provider, such as Microsoft Entra ID, or with users the app keeps itself, with three roles: Viewer, Modeller and Admin.
+- **Sign in** with users the app keeps itself, or with your own OpenID Connect provider, such as Microsoft Entra ID, with three roles: Viewer, Modeller and Admin.
 
 ## Screenshots
 
@@ -40,7 +40,6 @@ Modelling: the same canvas, with the selected relationship's details editable ne
 You need:
 
 - a machine with Docker and Docker Compose;
-- an OpenID Connect provider that can send roles or groups in the ID token (no provider is included), or none, with local users;
 - a domain name, and an https proxy in front of the app, such as Caddy or nginx.
 
 Copy the `deploy/compose/` folder to the server, then:
@@ -50,7 +49,7 @@ cp example.env .env    # fill in every value; keep .env private
 docker compose up -d
 ```
 
-Register `https://<APP_DOMAIN>/auth/callback` as the redirect address with your provider, and point your https proxy at the app's port. Full steps: [Run with Docker Compose](guide/docker-compose.md). Other container hosts: [Hosting the image](guide/hosting.md).
+Point your https proxy at the app's port, then open the app and enter the `INITIAL_ADMIN_PASSWORD` you chose. To sign in with your own OpenID Connect provider instead, see [With your own provider](guide/docker-compose.md#with-your-own-provider). Full steps: [Run with Docker Compose](guide/docker-compose.md). Other container hosts: [Hosting the image](guide/hosting.md).
 
 A new database starts with a made-up demo model, an insurer, so there is something to explore at the first sign-in. An Admin can delete it on **Admin → Models**.
 
@@ -64,7 +63,7 @@ All pages are listed in [the guide](guide/README.md).
 - **Hosting:** [Run with Docker Compose](guide/docker-compose.md), [Hosting the image](guide/hosting.md), [Sign-in and roles](guide/sign-in.md), [Azure examples](guide/azure.md), [Database](guide/database.md)
 - **For IT and security teams:** [Security overview](guide/security-overview.md), including how to verify a release
 - **Building from source:** [Development](guide/development.md)
-- **Release notes:** [0.80.0](guide/releases/v0.80.0.md), [0.79.1](guide/releases/v0.79.1.md), [0.79.0](guide/releases/v0.79.0.md), [0.78.0](guide/releases/v0.78.0.md), [0.77.0](guide/releases/v0.77.0.md), [0.76.0](guide/releases/v0.76.0.md), [0.75.0](guide/releases/v0.75.0.md), [0.74.6](guide/releases/v0.74.6.md), [0.74.4](guide/releases/v0.74.4.md), [0.74.3](guide/releases/v0.74.3.md), [0.74.2](guide/releases/v0.74.2.md), [0.74.1](guide/releases/v0.74.1.md), [0.74.0](guide/releases/v0.74.0.md), [0.73.0](guide/releases/v0.73.0.md), [0.72.0](guide/releases/v0.72.0.md), [0.71.0](guide/releases/v0.71.0.md), [0.70.0](guide/releases/v0.70.0.md), [0.69.0](guide/releases/v0.69.0.md), [0.68.0](guide/releases/v0.68.0.md), [0.67.1](guide/releases/v0.67.1.md), [0.67.0](guide/releases/v0.67.0.md), [0.66.0](guide/releases/v0.66.0.md), [0.65.2](guide/releases/v0.65.2.md), [0.65.0](guide/releases/v0.65.0.md), [0.64.0](guide/releases/v0.64.0.md), [0.63.0](guide/releases/v0.63.0.md), [0.60.0 (beta)](guide/releases/v0.60.0.md)
+- **Release notes:** [0.81.0](guide/releases/v0.81.0.md), [0.80.0](guide/releases/v0.80.0.md), [0.79.1](guide/releases/v0.79.1.md), [0.79.0](guide/releases/v0.79.0.md), [0.78.0](guide/releases/v0.78.0.md), [0.77.0](guide/releases/v0.77.0.md), [0.76.0](guide/releases/v0.76.0.md), [0.75.0](guide/releases/v0.75.0.md), [0.74.6](guide/releases/v0.74.6.md), [0.74.4](guide/releases/v0.74.4.md), [0.74.3](guide/releases/v0.74.3.md), [0.74.2](guide/releases/v0.74.2.md), [0.74.1](guide/releases/v0.74.1.md), [0.74.0](guide/releases/v0.74.0.md), [0.73.0](guide/releases/v0.73.0.md), [0.72.0](guide/releases/v0.72.0.md), [0.71.0](guide/releases/v0.71.0.md), [0.70.0](guide/releases/v0.70.0.md), [0.69.0](guide/releases/v0.69.0.md), [0.68.0](guide/releases/v0.68.0.md), [0.67.1](guide/releases/v0.67.1.md), [0.67.0](guide/releases/v0.67.0.md), [0.66.0](guide/releases/v0.66.0.md), [0.65.2](guide/releases/v0.65.2.md), [0.65.0](guide/releases/v0.65.0.md), [0.64.0](guide/releases/v0.64.0.md), [0.63.0](guide/releases/v0.63.0.md), [0.60.0 (beta)](guide/releases/v0.60.0.md)
 
 ## Licence
 

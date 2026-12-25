@@ -2,6 +2,7 @@ import {
   isHexColour,
   isRole,
   isLogLevelName,
+  roles,
   validProductTitle,
   type AboutResponse,
   type ApiError,
@@ -11,14 +12,19 @@ import {
 import type {
   ChangePasswordRequest,
   LocalSignInRequest,
+  FirstPasswordResult,
   LocalSignInResult,
   LocalUser,
   LocalUserList,
   LocalUserResult,
   NewLocalUserRequest,
-  ResetPasswordRequest,
-  SignInMethod,
+  NewLocalUserResult,
   SignInMethodResponse,
+  SsoOffRequest,
+  SsoProviderSettings,
+  SsoSettings,
+  SsoTestRequest,
+  SsoTestResult,
   UpdateLocalUserRequest,
   AdminConnectedApp,
   AdminConnectedAppList,
@@ -1171,22 +1177,20 @@ export async function setAutonomousAgentBlocked(
 }
 
 /** GET /api/sign-in-method (public): which sign-in the signed-out page shows. */
-export async function getSignInMethod(signal?: AbortSignal): Promise<SignInMethod> {
+export async function getSignInMethod(signal?: AbortSignal): Promise<SignInMethodResponse> {
   const body = await json(await request('/api/sign-in-method', signal ? { signal } : {}));
-  const method = (body as Partial<SignInMethodResponse> | null)?.method;
+  const { method, firstSignIn } = (body ?? {}) as Partial<SignInMethodResponse>;
   if (method !== 'oidc' && method !== 'local') {
     throw new ApiRequestError(200, 'The server sent an unexpected answer.');
   }
-  return method;
+  return { method, firstSignIn: firstSignIn === true };
 }
 
 /**
- * POST /auth/local/login: signs in with a user name and password. A 401 is a refused sign-in, not
+ * POST /auth/local/login: signs in with an email address and password. A 401 is a refused sign-in, not
  * an ended session. Throws ApiRequestError with the server's message.
  */
-export async function signInLocally(
-  signIn: LocalSignInRequest,
-): Promise<LocalSignInResult['result']> {
+export async function signInLocally(signIn: LocalSignInRequest): Promise<LocalSignInResult> {
   const body = await json(
     await request('/auth/local/login', {
       method: 'POST',
@@ -1195,11 +1199,12 @@ export async function signInLocally(
       ownSessionHandling: true,
     }),
   );
-  const result = (body as Partial<LocalSignInResult> | null)?.result;
-  if (result !== 'signed-in' && result !== 'password-change-required') {
-    throw new ApiRequestError(200, 'The server sent an unexpected answer.');
+  const answer = body as { result?: unknown; profileRequired?: unknown } | null;
+  if (answer?.result === 'signed-in') return { result: 'signed-in' };
+  if (answer?.result === 'password-change-required') {
+    return { result: 'password-change-required', profileRequired: answer.profileRequired === true };
   }
-  return result;
+  throw new ApiRequestError(200, 'The server sent an unexpected answer.');
 }
 
 /** POST /api/me/password: a signed-in local user changes their own password. */
@@ -1211,14 +1216,73 @@ export async function changeOwnPassword(change: ChangePasswordRequest): Promise<
   });
 }
 
+function isSsoProviderSettings(value: unknown): value is SsoProviderSettings {
+  if (!isObject(value) || !isObject(value.roleValues)) return false;
+  const { roleValues } = value;
+  return (
+    isString(value.issuer) &&
+    isString(value.clientId) &&
+    isString(value.rolesClaim) &&
+    roles.every((role) => isString(roleValues[role]))
+  );
+}
+
+function isSsoSettings(value: unknown): value is SsoSettings {
+  return (
+    isObject(value) &&
+    typeof value.enabled === 'boolean' &&
+    (value.managedBy === 'app' || value.managedBy === 'host') &&
+    typeof value.recovery === 'boolean' &&
+    typeof value.hasClientSecret === 'boolean' &&
+    isString(value.redirectUri) &&
+    (value.settings === null || isSsoProviderSettings(value.settings)) &&
+    (value.draft === null || isSsoProviderSettings(value.draft))
+  );
+}
+
+/** GET /api/sso (Admin): whether SSO is on, and its settings without the client secret. */
+export async function getSsoSettings(signal?: AbortSignal): Promise<SsoSettings> {
+  const body = await json(await request('/api/sso', signal ? { signal } : {}));
+  if (!isSsoSettings(body)) {
+    throw new ApiRequestError(200, 'The server sent unexpected SSO settings.');
+  }
+  return body;
+}
+
+/** POST /api/sso/test (Admin): the provider's address for the test sign-in, which turns SSO on. */
+export async function startSsoTest(test: SsoTestRequest): Promise<string> {
+  const body = await json(
+    await request('/api/sso/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(test),
+    }),
+  );
+  const location = (body as Partial<SsoTestResult> | null)?.location;
+  if (!isString(location) || !/^https?:\/\//.test(location)) {
+    throw new ApiRequestError(200, 'The server sent no address for the test sign-in.');
+  }
+  return location;
+}
+
+/** POST /api/sso/off (Admin), with a local Admin's sign-in: signs them in and everyone else out. */
+export async function turnSsoOff(off: SsoOffRequest): Promise<void> {
+  await request('/api/sso/off', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(off),
+  });
+}
+
 function isLocalUser(value: unknown): value is LocalUser {
   return (
     isObject(value) &&
     isString(value.id) &&
-    isString(value.userName) &&
     isString(value.name) &&
     isTextOrNull(value.email) &&
-    isRole(value.role) &&
+    isString(value.signInName) &&
+    Array.isArray(value.roles) &&
+    value.roles.every(isRole) &&
     typeof value.disabled === 'boolean' &&
     typeof value.mustChangePassword === 'boolean' &&
     isTextOrNull(value.lockedUntil) &&
@@ -1226,13 +1290,21 @@ function isLocalUser(value: unknown): value is LocalUser {
   );
 }
 
-async function localUserOf(response: Response): Promise<LocalUser> {
-  const user = ((await json(response)) as Partial<LocalUserResult> | null)?.user;
+function localUserIn(body: unknown): LocalUser {
+  const user = (body as Partial<LocalUserResult> | null)?.user;
   if (!isLocalUser(user)) throw new ApiRequestError(200, 'The server sent an unexpected user.');
   return user;
 }
 
-/** GET /api/users (Admin): the local users, by user name. */
+function firstPasswordIn(body: unknown): string {
+  const password = (body as Partial<FirstPasswordResult> | null)?.password;
+  if (!isString(password) || password === '') {
+    throw new ApiRequestError(200, 'The server sent no first password.');
+  }
+  return password;
+}
+
+/** GET /api/users (Admin): the local users, by full name. */
 export async function listLocalUsers(signal?: AbortSignal): Promise<LocalUser[]> {
   const body = await json(await request('/api/users', signal ? { signal } : {}));
   const users = (body as Partial<LocalUserList> | null)?.users;
@@ -1242,15 +1314,16 @@ export async function listLocalUsers(signal?: AbortSignal): Promise<LocalUser[]>
   return users;
 }
 
-/** POST /api/users (Admin). */
-export async function createLocalUser(user: NewLocalUserRequest): Promise<LocalUser> {
-  return localUserOf(
+/** POST /api/users (Admin): the new user, and the first password the server made, this once. */
+export async function createLocalUser(user: NewLocalUserRequest): Promise<NewLocalUserResult> {
+  const body = await json(
     await request('/api/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(user),
     }),
   );
+  return { user: localUserIn(body), password: firstPasswordIn(body) };
 }
 
 /** PATCH /api/users/:id (Admin). */
@@ -1258,25 +1331,22 @@ export async function updateLocalUser(
   id: string,
   change: UpdateLocalUserRequest,
 ): Promise<LocalUser> {
-  return localUserOf(
-    await request(`/api/users/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(change),
-    }),
+  return localUserIn(
+    await json(
+      await request(`/api/users/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(change),
+      }),
+    ),
   );
 }
 
-/** POST /api/users/:id/password (Admin): a new first password. */
-export async function resetLocalUserPassword(
-  id: string,
-  reset: ResetPasswordRequest,
-): Promise<void> {
-  await request(`/api/users/${encodeURIComponent(id)}/password`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(reset),
-  });
+/** POST /api/users/:id/password (Admin): a new first password, made by the server. */
+export async function resetLocalUserPassword(id: string): Promise<string> {
+  return firstPasswordIn(
+    await json(await request(`/api/users/${encodeURIComponent(id)}/password`, { method: 'POST' })),
+  );
 }
 
 /** DELETE /api/users/:id (Admin). Already gone (404) counts as done. */

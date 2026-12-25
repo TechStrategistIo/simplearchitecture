@@ -14,21 +14,31 @@ export {
 export {
   maxDisplayNameLength,
   maxPasswordLength,
-  maxUserNameLength,
   minPasswordLength,
   passwordProblem,
   type ChangePasswordRequest,
   type LocalSignInRequest,
+  type FirstPasswordResult,
   type LocalSignInResult,
+  type LocalSignInSetup,
   type LocalUser,
   type LocalUserList,
   type LocalUserResult,
   type NewLocalUserRequest,
-  type ResetPasswordRequest,
+  type NewLocalUserResult,
   type SignInMethod,
   type SignInMethodResponse,
   type UpdateLocalUserRequest,
 } from './users.js';
+export {
+  ssoTestOutcomes,
+  type SsoOffRequest,
+  type SsoProviderSettings,
+  type SsoSettings,
+  type SsoTestOutcome,
+  type SsoTestRequest,
+  type SsoTestResult,
+} from './sso.js';
 export type {
   CountsByReasonAndType,
   FoldedEndRelationship,

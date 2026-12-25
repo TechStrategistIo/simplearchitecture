@@ -45,11 +45,14 @@ services:
       APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN in .env}
       DATABASE_URL: postgres://simplearchitecture:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/simplearchitecture?sslmode=disable
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
-      # Sign-in: your provider's settings (the default), or, with OIDC_ENABLED=false, the app's own
-      # users, the first one from LOCAL_ADMIN_PASSWORD. Whichever is used, the app checks it at
-      # start and its log names any setting that is missing (docker compose logs app). An empty
-      # value counts as not set.
+      # Sign-in: the app's own users (the default), the first one from INITIAL_ADMIN_PASSWORD
+      # (LOCAL_ADMIN_PASSWORD is its older name), or your provider, once its OIDC_ settings are
+      # there. Whichever is used, the app checks it at start and its log names any setting that is
+      # missing (docker compose logs app). An empty value counts as not set.
       OIDC_ENABLED: ${OIDC_ENABLED:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+      # true turns off SSO that was set up in the app (Admin → Users & SSO), if nobody can sign in.
+      SSO_RECOVERY: ${SSO_RECOVERY:-}
       LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
