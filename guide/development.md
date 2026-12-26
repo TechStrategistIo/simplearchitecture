@@ -82,7 +82,13 @@ docker build --build-arg SOURCE_COMMIT="$(git rev-parse HEAD)" .
 
 ## Releasing
 
-For the maintainer. On every push to `main` and every pull request, `.github/workflows/ci.yml` runs lint, typecheck, the tests and the link check, audits the production dependencies, and builds the image for both platforms without pushing it, then checks, tests and scans the amd64 image.
+For the maintainer. On every push to `main` and every pull request, `.github/workflows/ci.yml` runs these jobs side by side:
+
+- Lint, typecheck, the link check and an audit of the production dependencies.
+- The tests, split into four shards that each run a part of the test files. `npm test -- --shard=1/4` runs the first one on your own machine.
+- The image: built for both platforms without pushing it, then the amd64 image is checked, tested and scanned.
+
+The job `Lint, typecheck and test` then passes only if the first job and every shard succeeded. The branch rules require it by that name, so keep the name.
 
 To release, tag the commit whose package files hold the version, with exactly `v` and that version, and push the tag:
 

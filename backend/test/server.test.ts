@@ -129,7 +129,7 @@ describe.concurrent('API process', { timeout: 0 }, () => {
     expect(api.stdout()).not.toContain('Server listening');
   });
 
-  // Opt-in, like views-real-postgres.test.ts (CI's check job sets it): a database made for tests,
+  // Opt-in, like views-real-postgres.test.ts (CI's test job sets it): a database made for tests,
   // never one with real models. The API runs every migration on it, and adds the demo model when
   // it is new.
   const throwaway = process.env.THROWAWAY_DATABASE_URL;

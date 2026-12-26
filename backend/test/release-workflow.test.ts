@@ -100,7 +100,7 @@ describe('the release workflow', () => {
   });
 
   it('uses the image name in no other job', () => {
-    for (const name of ['check', 'image']) {
+    for (const name of ['static', 'test', 'check', 'image']) {
       expect(job(ci, name)).not.toMatch(/\$IMAGE|env\.IMAGE/);
     }
   });
@@ -146,6 +146,62 @@ function stub(folder: string, name: string, body: string): void {
   writeFileSync(path, `#!/bin/bash\n${body}\n`);
   chmodSync(path, 0o755);
 }
+
+describe('the checks before a merge', () => {
+  const gate = job(ci, 'check');
+
+  it.each([
+    ['static', '- run: npm run lint'],
+    ['static', '- run: npm run typecheck'],
+    ['static', '- run: npm run check:links'],
+    ['static', '- run: npm audit --omit=dev --audit-level=high'],
+    ['test', '  run: npm test -- --shard="$SHARD"'],
+  ])('run in the %s job: %s', (name, step) => {
+    expect(job(ci, name).split('\n')).toContain(`      ${step}`);
+  });
+
+  it('are never skipped, and a failing one fails its job', () => {
+    for (const name of ['static', 'test']) {
+      expect(job(ci, name)).not.toMatch(/^\s+(?:- )?(?:if|continue-on-error):/m);
+    }
+    expect(gate).not.toContain('continue-on-error');
+  });
+
+  it('run every shard of the tests, each with the throwaway PostgreSQL', () => {
+    const tests = job(ci, 'test');
+    const shards = /^ {8}shard: \[(.*)\]$/m.exec(tests)?.[1]?.split(', ') ?? [];
+    expect(shards.length).toBeGreaterThan(0);
+    expect(shards).toEqual(shards.map((_, index) => `${index + 1}/${shards.length}`));
+    expect(tests).not.toMatch(/^\s+(?:include|exclude):/m);
+    expect(tests).toContain('fail-fast: false');
+    expect(tests).toContain('SHARD: ${{ matrix.shard }}\n');
+    expect(tests).toMatch(/^ {6}postgres:\n {8}image: postgres:/m);
+    expect(tests).toMatch(/^ {10}THROWAWAY_DATABASE_URL: postgres:\/\/\S+$/m);
+  });
+
+  it('end in one job with the name the ruleset requires, which always runs and needs them all', () => {
+    expect(gate).toMatch(/^ {4}name: Lint, typecheck and test$/m);
+    expect(gate).toMatch(/^ {4}if: always\(\)$/m);
+    expect(gate).toMatch(/^ {4}needs: \[static, test\]$/m);
+    expect(gate).toContain('STATIC: ${{ needs.static.result }}\n');
+    expect(gate).toContain('TEST: ${{ needs.test.result }}\n');
+    // One step only, the one run below, and no condition on it.
+    expect(gate.match(/^ {6}- /gm)).toHaveLength(1);
+    expect(gate.match(/^\s+(?:- )?if:/gm)).toHaveLength(1);
+  });
+
+  const shell = gate.slice(gate.indexOf('        run: |')).split('\n').slice(1).join('\n');
+  const results = ['success', 'failure', 'cancelled', 'skipped', ''];
+  const pairs = results.flatMap((first) => results.map((second) => [first, second] as const));
+
+  it.each(pairs)('pass only when both succeeded: "%s" and "%s"', (first, second) => {
+    const run = spawnSync('bash', ['-e', '-c', shell], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH ?? '', STATIC: first, TEST: second },
+    });
+    expect(run.status).toBe(first === 'success' && second === 'success' ? 0 : 1);
+  });
+});
 
 describe('finding the latest release in the weekly scan', () => {
   const step = job(weekly, 'scan');
@@ -410,7 +466,8 @@ describe('deploy/check-release-tag.mjs', () => {
 
   it('runs only in the publish job, so a push to main or a pull request is not affected', () => {
     expect(ci.match(/check-release-tag\.mjs/g)).toHaveLength(1);
-    for (const name of ['check', 'image']) expect(job(ci, name)).not.toContain('check-release-tag');
+    for (const name of ['static', 'test', 'check', 'image'])
+      expect(job(ci, name)).not.toContain('check-release-tag');
   });
 });
 
