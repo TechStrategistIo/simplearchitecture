@@ -50,7 +50,9 @@ On AKS with [Azure Workload Identity](https://azure.github.io/azure-workload-ide
 1. The pod has the label `azure.workload.identity/use: "true"` and runs as a service account annotated with `azure.workload.identity/client-id: <OIDC_CLIENT_ID>`.
 2. The app registration has a federated credential (**Certificates & secrets → Federated credentials → Kubernetes accessing Azure resources**) with the cluster's OIDC issuer URL, the namespace and the service account's name. The audience stays `api://AzureADTokenExchange`.
 
-The app reads the token file again for every sign-in, because the platform replaces it before it expires.
+The app reads the token file again for every request to Entra ID, because the platform replaces it before it expires.
+
+Existing setups need no change: `AZURE_FEDERATED_TOKEN_FILE` keeps working. `OIDC_CLIENT_ASSERTION_FILE`, the setting for [other platforms and providers](sign-in.md#a-token-file-instead-of-a-client-secret), comes first for sign-in when it is also set. The database sign-in below always uses `AZURE_FEDERATED_TOKEN_FILE`.
 
 ### Database sign-in with Entra ID instead of a password
 

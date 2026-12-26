@@ -43,7 +43,7 @@ The image needs `APP_DOMAIN`, `DATABASE_URL` and `SESSION_SECRET`, and the setti
 
 **Sign-in with local users** is the default, and needs only `INITIAL_ADMIN_PASSWORD` for the first start: 12 characters or more, the first password of the first Admin, who has the Admin and Viewer roles. Remove it after the first sign-in. See [Sign-in without a provider](sign-in.md#sign-in-without-a-provider).
 
-**Sign-in with your provider** can be turned on in the app, without any setting (see [Turn SSO on in the app](sign-in.md#turn-sso-on-in-the-app)). To set it on the host instead, all seven `OIDC_*` settings are needed. How to get the provider's values is in [Sign-in and roles](sign-in.md), and for Microsoft Entra ID in [Azure examples](azure.md#microsoft-entra-id).
+**Sign-in with your provider** can be turned on in the app, without any setting (see [Turn SSO on in the app](sign-in.md#turn-sso-on-in-the-app)). To set it on the host instead, all seven `OIDC_*` settings in the table are needed. How to get the provider's values is in [Sign-in and roles](sign-in.md), and for Microsoft Entra ID in [Azure examples](azure.md#microsoft-entra-id).
 
 If a required setting is missing or invalid, the container refuses to start. With any `OIDC_*` setting filled in, all seven are required, so a provider that is half set up never falls back to local users. Its log names the settings that are wrong, never their values. Other settings aren't read.
 
@@ -52,6 +52,7 @@ If a required setting is missing or invalid, the container refuses to start. Wit
 - `OIDC_ENABLED`: `false` leaves the `OIDC_*` settings unread, so people sign in with local users, or with SSO when an Admin turned it on in the app; `true` requires the provider in the settings.
 - `SSO_RECOVERY`: `true` turns off SSO that was set up in the app, for when nobody can sign in with it. Remove it afterwards. See [Turn SSO on in the app](sign-in.md#turn-sso-on-in-the-app).
 - `TRUST_PROXY`: the number of proxies in front of the app, when there is more than one (see [Behind the https proxy](#behind-the-https-proxy)).
+- `OIDC_CLIENT_AUTH` and `OIDC_CLIENT_ASSERTION_FILE`: sign in to the provider with a token file from the platform instead of the client secret (see [A token file instead of a client secret](sign-in.md#a-token-file-instead-of-a-client-secret)).
 - On Azure Kubernetes Service with Workload Identity: `OIDC_CLIENT_AUTH` and `DATABASE_AUTH`, to run without a client secret or a database password (see [Azure examples](azure.md#azure-kubernetes-service-with-workload-identity)).
 
 Everything else is fixed in the image:

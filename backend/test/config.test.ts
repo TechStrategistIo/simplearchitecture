@@ -657,6 +657,74 @@ describe('the client credential: secret or federated', () => {
     expect(oidcClientAuth(loadConfig(hosted))).toEqual({ method: 'federated', tokenFile });
   });
 
+  describe('with OIDC_CLIENT_ASSERTION_FILE', () => {
+    const assertionFile = '/var/run/secrets/tokens/made-up-token';
+    const withoutFile: Record<string, string> = { ...hosted };
+    delete withoutFile.AZURE_FEDERATED_TOKEN_FILE;
+    const development = {
+      ...withoutFile,
+      NODE_ENV: 'development',
+      FRONTEND_PORT: '5173',
+      BACKEND_PORT: '3000',
+    };
+    const test = { ...withoutSecret, OIDC_CLIENT_AUTH: 'federated' };
+    const modes: [string, Record<string, string>][] = [
+      ['the image', withoutFile],
+      ['development', development],
+      ['tests', test],
+    ];
+
+    it.each(modes)('reads that file, without a client secret, in %s', (_name, env) => {
+      const config = loadConfig({ ...env, OIDC_CLIENT_ASSERTION_FILE: assertionFile });
+      expect(oidcClientAuth(config)).toEqual({ method: 'federated', tokenFile: assertionFile });
+    });
+
+    it.each(modes)('uses it for sign-in only when both files are set, in %s', (_name, env) => {
+      const config = loadConfig({
+        ...env,
+        OIDC_CLIENT_ASSERTION_FILE: assertionFile,
+        DATABASE_URL:
+          'postgres://made-up-entra-role@made-up-server.postgres.database.azure.com:5432/simplearchitecture',
+        DATABASE_AUTH: 'entra',
+        AZURE_CLIENT_ID: 'made-up-identity',
+        AZURE_TENANT_ID: 'made-up-tenant',
+        AZURE_FEDERATED_TOKEN_FILE: tokenFile,
+      });
+      expect(oidcClientAuth(config)).toEqual({ method: 'federated', tokenFile: assertionFile });
+      expect(databaseWorkloadIdentity(config)?.tokenFile).toBe(tokenFile);
+    });
+
+    it.each(modes)('refuses to start with neither, naming both, in %s', (_name, env) => {
+      for (const empty of [
+        {},
+        { OIDC_CLIENT_ASSERTION_FILE: '', AZURE_FEDERATED_TOKEN_FILE: '' },
+      ]) {
+        expect(() => loadConfig({ ...env, ...empty })).toThrow(
+          /is required when OIDC_CLIENT_AUTH is federated, unless AZURE_FEDERATED_TOKEN_FILE is set[^\n]*\n\s*→ at OIDC_CLIENT_ASSERTION_FILE/,
+        );
+      }
+    });
+
+    it('does not stand in for the file of the database sign-in', () => {
+      expect(() =>
+        loadConfig({
+          ...withoutFile,
+          OIDC_CLIENT_ASSERTION_FILE: assertionFile,
+          DATABASE_AUTH: 'entra',
+        }),
+      ).toThrow(
+        /is required when DATABASE_AUTH is entra[^\n]*\n\s*→ at AZURE_FEDERATED_TOKEN_FILE/,
+      );
+    });
+
+    it('says it is ignored when the client secret is used instead', () => {
+      const env = { ...withoutFile, OIDC_CLIENT_ASSERTION_FILE: assertionFile };
+      expect(ignoredSettings(env)).toEqual([]);
+      const secret = { ...env, OIDC_CLIENT_AUTH: 'secret', OIDC_CLIENT_SECRET: 'made-up-secret' };
+      expect(ignoredSettings(secret)).toEqual(['OIDC_CLIENT_ASSERTION_FILE']);
+    });
+  });
+
   it('needs the token file when federated, listed with the other problems', () => {
     expect(() =>
       loadConfig({ ...required, OIDC_CLIENT_AUTH: 'federated', OIDC_ISSUER: 'not-an-address' }),

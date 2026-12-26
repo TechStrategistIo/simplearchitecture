@@ -126,10 +126,10 @@ function secretAuth(clientSecret: string): client.ClientAuth {
 const jwtBearer = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 
 /**
- * A federated credential: the token the platform issues to the workload (Azure Workload Identity:
- * the pod's service account token) is the client assertion. The app registration trusts it through
- * a federated identity credential, so no secret exists. The file is read for every request: the
- * platform replaces the token before it expires.
+ * A federated credential: the token the platform issues to the workload (on Kubernetes, the pod's
+ * service account token) is the client assertion. The provider trusts that token's issuer for this
+ * client (in Entra ID, a federated identity credential), so no secret exists. The file is
+ * read for every request: the platform replaces the token before it expires.
  */
 function federatedAuth(tokenFile: string): client.ClientAuth {
   // openid-client awaits the method (its own PrivateKeyJwt is async too); its type only says void.

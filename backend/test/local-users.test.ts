@@ -242,7 +242,13 @@ describe('the settings for local users', () => {
   });
 
   it('are never the default for a host with any provider setting: it is told what is missing', () => {
-    for (const name of ['OIDC_ISSUER', 'OIDC_ROLES_CLAIM', 'OIDC_CLIENT_AUTH', 'ENTRA_TENANT_ID']) {
+    for (const name of [
+      'OIDC_ISSUER',
+      'OIDC_ROLES_CLAIM',
+      'OIDC_CLIENT_AUTH',
+      'OIDC_CLIENT_ASSERTION_FILE',
+      'ENTRA_TENANT_ID',
+    ]) {
       const env = { ...unset, INITIAL_ADMIN_PASSWORD: firstPassword, [name]: 'made-up' };
       expect(isLocalSignIn(env), name).toBe(false);
       expect(() => loadConfig(env), name).toThrow(/is required[\s\S]*OIDC_CLIENT_ID/);
