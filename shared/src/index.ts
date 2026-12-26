@@ -33,11 +33,14 @@ export {
 export {
   ssoTestOutcomes,
   type SsoOffRequest,
+  type SsoOnRequest,
+  type SsoOnResult,
   type SsoProviderSettings,
   type SsoSettings,
   type SsoTestOutcome,
   type SsoTestRequest,
   type SsoTestResult,
+  type SsoUsableTest,
 } from './sso.js';
 export type {
   CountsByReasonAndType,

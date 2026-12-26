@@ -76,6 +76,9 @@ export type StartSession = (
   revision: string,
 ) => Promise<boolean>;
 
+/** Takes the session cookie from the browser, for a session that has ended. */
+export type ClearSession = (reply: FastifyReply) => void;
+
 /** Starts an Admin's test sign-in with SSO settings: the provider's address for the browser. */
 export type StartSsoTest = (
   request: FastifyRequest,
@@ -177,6 +180,7 @@ export async function registerAuth(
 ): Promise<{
   startAgentSignIn: StartAgentSignIn;
   startSession: StartSession;
+  clearSession: ClearSession;
   startSsoTest: StartSsoTest;
 }> {
   const { config, sessions, now, sso, users } = deps;
@@ -360,13 +364,7 @@ export async function registerAuth(
       request.log.warn('SSO test refused: not the Admin who began it');
       return back('expired');
     }
-    const result = await sso.finishTest(test.data.draftId, search, state, session.user);
-    if (result.outcome === 'on') {
-      // From here on they are signed in as the provider knows them.
-      const { revision } = await sso.current();
-      await startSession(request, reply, result.user, revision);
-    }
-    return back(result.outcome);
+    return back(await sso.finishTest(test.data.draftId, search, state, session.user));
   };
 
   await app.register(async (auth) => {
@@ -502,6 +500,9 @@ export async function registerAuth(
       return startAgent(reply, active.provider, active.revision, { pending, silent: true });
     },
     startSession,
+    clearSession: (reply) => {
+      reply.clearCookie(names.session, cookieOptions);
+    },
     startSsoTest: async (request, reply, body) => {
       const { session } = request;
       if (!session) throw new Error('SSO test started without a session');

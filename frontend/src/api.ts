@@ -21,10 +21,13 @@ import type {
   NewLocalUserResult,
   SignInMethodResponse,
   SsoOffRequest,
+  SsoOnRequest,
+  SsoOnResult,
   SsoProviderSettings,
   SsoSettings,
   SsoTestRequest,
   SsoTestResult,
+  SsoUsableTest,
   UpdateLocalUserRequest,
   AdminConnectedApp,
   AdminConnectedAppList,
@@ -1227,6 +1230,15 @@ function isSsoProviderSettings(value: unknown): value is SsoProviderSettings {
   );
 }
 
+function isSsoUsableTest(value: unknown): value is SsoUsableTest {
+  return (
+    isObject(value) &&
+    isString(value.id) &&
+    isString(value.expiresAt) &&
+    typeof value.signsOut === 'boolean'
+  );
+}
+
 function isSsoSettings(value: unknown): value is SsoSettings {
   return (
     isObject(value) &&
@@ -1236,7 +1248,8 @@ function isSsoSettings(value: unknown): value is SsoSettings {
     typeof value.hasClientSecret === 'boolean' &&
     isString(value.redirectUri) &&
     (value.settings === null || isSsoProviderSettings(value.settings)) &&
-    (value.draft === null || isSsoProviderSettings(value.draft))
+    (value.draft === null || isSsoProviderSettings(value.draft)) &&
+    (value.test === null || isSsoUsableTest(value.test))
   );
 }
 
@@ -1249,7 +1262,7 @@ export async function getSsoSettings(signal?: AbortSignal): Promise<SsoSettings>
   return body;
 }
 
-/** POST /api/sso/test (Admin): the provider's address for the test sign-in, which turns SSO on. */
+/** POST /api/sso/test (Admin): the provider's address for the test sign-in. */
 export async function startSsoTest(test: SsoTestRequest): Promise<string> {
   const body = await json(
     await request('/api/sso/test', {
@@ -1263,6 +1276,22 @@ export async function startSsoTest(test: SsoTestRequest): Promise<string> {
     throw new ApiRequestError(200, 'The server sent no address for the test sign-in.');
   }
   return location;
+}
+
+/** POST /api/sso/on (Admin): puts tested settings in use. Says whether everyone was signed out. */
+export async function turnSsoOn(on: SsoOnRequest): Promise<boolean> {
+  const body = await json(
+    await request('/api/sso/on', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(on),
+    }),
+  );
+  const signedOut = (body as Partial<SsoOnResult> | null)?.signedOut;
+  if (typeof signedOut !== 'boolean') {
+    throw new ApiRequestError(200, 'The server sent an unexpected answer.');
+  }
+  return signedOut;
 }
 
 /** POST /api/sso/off (Admin), with a local Admin's sign-in: signs them in and everyone else out. */

@@ -43,10 +43,11 @@ export function AdminHelp() {
             chooses.
           </p>
           <p>
-            For SSO, turn the switch on, fill in the provider&apos;s settings and choose{' '}
-            <b>Test and turn on</b>. You sign in at the provider, and SSO goes on when that gives
-            you the Admin role. Everyone else is then signed out. People and their roles come from
-            the provider. To turn SSO off, sign in as a local Admin when the app asks.
+            For SSO, turn the switch on, fill in the provider&apos;s settings and choose <b>Test</b>
+            . You sign in at the provider, which changes nothing for anyone. When that gives you the
+            Admin role, you can choose <b>Turn on</b> for an hour. Everyone is then signed out,
+            including you. People and their roles come from the provider. To turn SSO off, sign in
+            as a local Admin when the app asks.
           </p>
           <p>
             <b>Local users</b> lists who can sign in without SSO. Add a person with their full name,

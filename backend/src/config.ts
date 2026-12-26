@@ -62,8 +62,8 @@ export const clientIdSetting = z.string(required).trim().min(1, 'must not be emp
 
 // How the app proves itself at the provider's token endpoint. Unset or `secret`: OIDC_CLIENT_SECRET.
 // `federated`: a token the platform issues to the workload, sent as a client assertion (an Entra ID
-// federated credential), so there is no secret to store or rotate. Azure Workload Identity mounts
-// that token and sets AZURE_FEDERATED_TOKEN_FILE to its path.
+// federated credential), so there is no secret to store or rotate. OIDC_CLIENT_ASSERTION_FILE is the
+// path of that token. Without it, AZURE_FEDERATED_TOKEN_FILE, which Azure Workload Identity sets.
 const clientAuthSetting = z
   .enum(['secret', 'federated'], { error: 'must be secret or federated' })
   .optional();
@@ -73,22 +73,28 @@ const clientSecretSetting = z.string().min(1).optional();
 function clientSecretFor(federated: boolean) {
   return federated ? clientSecretSetting : z.string(required).min(1);
 }
-const federatedTokenFileSetting = z.string().trim().min(1, 'must not be empty').optional();
+const tokenFileSetting = z.string().trim().min(1, 'must not be empty').optional();
 
 interface ClientAuthSettings {
   OIDC_CLIENT_AUTH?: 'secret' | 'federated' | undefined;
   OIDC_CLIENT_SECRET?: string | undefined;
+  OIDC_CLIENT_ASSERTION_FILE?: string | undefined;
   AZURE_FEDERATED_TOKEN_FILE?: string | undefined;
+}
+
+/** The token file for sign-in. The database sign-in reads AZURE_FEDERATED_TOKEN_FILE only. */
+function clientAssertionFile(config: ClientAuthSettings): string | undefined {
+  return config.OIDC_CLIENT_ASSERTION_FILE ?? config.AZURE_FEDERATED_TOKEN_FILE;
 }
 
 // The federated credential needs the token. Runs with the other problems, so it is listed with them.
 function checkFederatedTokenFile(config: ClientAuthSettings, context: z.RefinementCtx): void {
-  if (config.OIDC_CLIENT_AUTH === 'federated' && config.AZURE_FEDERATED_TOKEN_FILE === undefined) {
+  if (config.OIDC_CLIENT_AUTH === 'federated' && clientAssertionFile(config) === undefined) {
     context.addIssue({
       code: 'custom',
       message:
-        'is required when OIDC_CLIENT_AUTH is federated (Azure Workload Identity sets it on the pod)',
-      path: ['AZURE_FEDERATED_TOKEN_FILE'],
+        'is required when OIDC_CLIENT_AUTH is federated, unless AZURE_FEDERATED_TOKEN_FILE is set (Azure Workload Identity sets it on the pod)',
+      path: ['OIDC_CLIENT_ASSERTION_FILE'],
     });
   }
 }
@@ -239,12 +245,13 @@ export type OidcClientAuth =
 
 export function oidcClientAuth(config: ClientAuthSettings): OidcClientAuth {
   if (config.OIDC_CLIENT_AUTH === 'federated') {
-    if (config.AZURE_FEDERATED_TOKEN_FILE === undefined) {
+    const tokenFile = clientAssertionFile(config);
+    if (tokenFile === undefined) {
       throw new ConfigError(
-        'AZURE_FEDERATED_TOKEN_FILE is required when OIDC_CLIENT_AUTH is federated',
+        'OIDC_CLIENT_ASSERTION_FILE or AZURE_FEDERATED_TOKEN_FILE is required when OIDC_CLIENT_AUTH is federated',
       );
     }
-    return { method: 'federated', tokenFile: config.AZURE_FEDERATED_TOKEN_FILE };
+    return { method: 'federated', tokenFile };
   }
   if (config.OIDC_CLIENT_SECRET === undefined)
     throw new ConfigError('OIDC_CLIENT_SECRET is required');
@@ -290,7 +297,8 @@ const testSchema = z
     OIDC_CLIENT_ID: clientIdSetting.optional(),
     OIDC_CLIENT_AUTH: clientAuthSetting,
     OIDC_CLIENT_SECRET: clientSecretSetting,
-    AZURE_FEDERATED_TOKEN_FILE: federatedTokenFileSetting,
+    OIDC_CLIENT_ASSERTION_FILE: tokenFileSetting,
+    AZURE_FEDERATED_TOKEN_FILE: tokenFileSetting,
     // Derives the key that encrypts the short-lived login-state cookie.
     SESSION_SECRET: z.string(required).min(32, 'must be at least 32 characters'),
     // The ID token claim holding the roles, and the values in it that give each role. Organisations
@@ -425,10 +433,11 @@ function sharedSettingsFor(federated: boolean) {
     OIDC_ROLE_ADMIN: roleSetting,
     OIDC_ROLE_MODELLER: roleSetting,
     OIDC_ROLE_VIEWER: roleSetting,
-    // Optional (see clientAuthSetting): OIDC_CLIENT_AUTH=federated reads AZURE_FEDERATED_TOKEN_FILE
-    // instead of OIDC_CLIENT_SECRET.
+    // Optional (see clientAuthSetting): OIDC_CLIENT_AUTH=federated reads a token file instead
+    // of OIDC_CLIENT_SECRET.
     OIDC_CLIENT_AUTH: clientAuthSetting,
-    AZURE_FEDERATED_TOKEN_FILE: federatedTokenFileSetting,
+    OIDC_CLIENT_ASSERTION_FILE: tokenFileSetting,
+    AZURE_FEDERATED_TOKEN_FILE: tokenFileSetting,
     // Optional (see databaseAuthSetting): DATABASE_AUTH=entra signs in with the workload identity.
     ...databaseAuthSettings,
     // Optional: true, or left out.
@@ -447,7 +456,7 @@ function localSettings() {
     INITIAL_ADMIN_PASSWORD: initialAdminPasswordSetting,
     LOCAL_ADMIN_PASSWORD: initialAdminPasswordSetting,
     SSO_RECOVERY: ssoRecoverySetting,
-    AZURE_FEDERATED_TOKEN_FILE: federatedTokenFileSetting,
+    AZURE_FEDERATED_TOKEN_FILE: tokenFileSetting,
     ...databaseAuthSettings,
   };
 }
@@ -562,6 +571,7 @@ const oidcOnlySettings = [
   'OIDC_CLIENT_ID',
   'OIDC_CLIENT_SECRET',
   'OIDC_CLIENT_AUTH',
+  'OIDC_CLIENT_ASSERTION_FILE',
   'OIDC_ROLES_CLAIM',
   'OIDC_ROLE_ADMIN',
   'OIDC_ROLE_MODELLER',
@@ -723,7 +733,7 @@ function alternativeSignInHint(env: NodeJS.ProcessEnv): string {
   const set = withoutEmpty(env);
   if (set.OIDC_CLIENT_AUTH === undefined && set.DATABASE_AUTH === undefined) return '';
   return (
-    '\nWith OIDC_CLIENT_AUTH=federated, AZURE_FEDERATED_TOKEN_FILE replaces OIDC_CLIENT_SECRET.' +
+    '\nWith OIDC_CLIENT_AUTH=federated, the token file in OIDC_CLIENT_ASSERTION_FILE (or else AZURE_FEDERATED_TOKEN_FILE) replaces OIDC_CLIENT_SECRET.' +
     '\nWith DATABASE_AUTH=entra, DATABASE_URL holds no password: AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_FEDERATED_TOKEN_FILE sign in.'
   );
 }
@@ -773,6 +783,7 @@ export function ignoredSettings(env: NodeJS.ProcessEnv = process.env): string[] 
   const mode = modeOf(env);
   if (mode === 'test') return [];
   const local = !oidcEnabled(env);
+  const clientAuth = ['OIDC_CLIENT_AUTH', 'OIDC_CLIENT_ASSERTION_FILE'];
   let read: readonly string[];
   if (local) {
     read =
@@ -782,12 +793,12 @@ export function ignoredSettings(env: NodeJS.ProcessEnv = process.env): string[] 
   } else {
     read =
       mode === 'production'
-        ? [...productionSettings, ...optionalProductionSettings, 'OIDC_CLIENT_AUTH']
-        : [...developmentSettings, 'OIDC_ENABLED', 'OIDC_CLIENT_AUTH'];
+        ? [...productionSettings, ...optionalProductionSettings, ...clientAuth]
+        : [...developmentSettings, 'OIDC_ENABLED', ...clientAuth];
   }
   const set = withoutEmpty(env);
-  // The federated credential replaces the secret, so a secret left on the host is not used.
-  const unused = !local && isFederated(env) ? ['OIDC_CLIENT_SECRET'] : [];
+  // Only one of the two is used: the federated credential's token file, or the client secret.
+  const unused = isFederated(env) ? 'OIDC_CLIENT_SECRET' : 'OIDC_CLIENT_ASSERTION_FILE';
   const candidates = new Set([
     ...developmentSettings,
     ...retiredSettings,
@@ -796,9 +807,7 @@ export function ignoredSettings(env: NodeJS.ProcessEnv = process.env): string[] 
     'LOCAL_ADMIN_PASSWORD',
     'SSO_RECOVERY',
   ]);
-  return [...candidates].filter(
-    (name) => name in set && (!read.includes(name) || unused.includes(name)),
-  );
+  return [...candidates].filter((name) => name in set && (!read.includes(name) || name === unused));
 }
 
 export type DatabaseConfig = Pick<
@@ -819,7 +828,7 @@ export function loadDatabaseConfig(env: NodeJS.ProcessEnv = process.env): Databa
       .object({
         DATABASE_URL: databaseUrlSetting,
         ...databaseAuthSettings,
-        AZURE_FEDERATED_TOKEN_FILE: federatedTokenFileSetting,
+        AZURE_FEDERATED_TOKEN_FILE: tokenFileSetting,
       })
       .superRefine(checkDatabaseAuth, alongsideOtherProblems)
       .transform((settings) => ({

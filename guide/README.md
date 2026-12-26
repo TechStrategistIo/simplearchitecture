@@ -38,6 +38,7 @@ Every page of the guide, grouped by who it is for. The [front page](../README.md
 
 - [The default metamodel](../metamodel/default-metamodel.md): the element and relationship types and their standard properties, and the JSON Graph Format template.
 - Release notes: what each version brings. Read them before you upgrade.
+  - [0.83.0](releases/v0.83.0.md): An Admin tests SSO first and turns it on in a second step. A token file from any platform can replace the client secret.
   - [0.82.1](releases/v0.82.1.md): In the details panel, a description uses the full width of its column.
   - [0.82.0](releases/v0.82.0.md): Each role opens its own space only: Viewer opens Viewing, Modeller opens Modelling and Admin opens Admin, and a person can have several. **Check everyone's roles when you upgrade.**
   - [0.81.1](releases/v0.81.1.md): On Admin → Logs, a wrong date range moves focus to the date to correct, and screen readers read the error.

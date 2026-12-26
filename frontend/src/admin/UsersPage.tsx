@@ -336,10 +336,8 @@ export function UsersPage() {
   const [search, setSearch] = useSearchParams();
   // How a test sign-in ended. Kept here and taken out of the address, so a reload doesn't repeat it.
   const [outcome] = useState(() => ssoOutcomeOf(search.get('sso')));
-  // The switch, once an Admin moves it or a test failed; until then what the server says.
-  const [ssoSwitch, setSsoSwitch] = useState<boolean | null>(
-    outcome !== null && outcome !== 'on' ? true : null,
-  );
+  // The switch, once an Admin moves it or comes back from a test; until then what the server says.
+  const [ssoSwitch, setSsoSwitch] = useState<boolean | null>(outcome === null ? null : true);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [open, setOpen] = useState<Open | null>(null);
   // The remove and new-password confirmations: one is open at a time.
@@ -357,6 +355,15 @@ export function UsersPage() {
         if (!signal?.aborted) setLoad({ status: 'error' });
       });
   }, []);
+
+  /** Only the SSO part, in place: when it can't be read, the page stays as it is. */
+  const reloadSso = () => {
+    getSsoSettings()
+      .then((sso) => {
+        setLoad((now) => (now.status === 'ready' ? { ...now, sso } : now));
+      })
+      .catch(() => undefined);
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -460,7 +467,13 @@ export function UsersPage() {
 
         {sso !== null && (
           <>
-            <SsoCard sso={sso} outcome={outcome} on={ssoOn} onSwitch={setSsoSwitch} />
+            <SsoCard
+              sso={sso}
+              outcome={outcome}
+              on={ssoOn}
+              onSwitch={setSsoSwitch}
+              onReload={reloadSso}
+            />
             <div className="page-head local-users-head">
               <div>
                 <h2>Local users</h2>

@@ -395,6 +395,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     recovery,
     sessionSecret: config.SESSION_SECRET,
     redirectUri: config.AUTH_REDIRECT_URI,
+    now,
     allowInsecureRequests: options.allowInsecureOidcRequests ?? false,
   });
   if (!config.OIDC_ENABLED) {
@@ -451,7 +452,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // 3. Auth: sessions, the CSRF check and the access guard on every route, and /auth/*.
   sessions.startSweeping();
   app.addHook('onClose', () => sessions.close());
-  const { startAgentSignIn, startSession, startSsoTest } = await registerAuth(app, {
+  const { startAgentSignIn, startSession, clearSession, startSsoTest } = await registerAuth(app, {
     config,
     sso,
     users,
@@ -468,7 +469,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   await app.register(aboutRoutes(new AboutService(about)));
   await app.register(meRoutes(sso));
   await app.register(userRoutes(users, sso, now));
-  await app.register(ssoRoutes(sso, { startSession, startSsoTest }, now));
+  await app.register(ssoRoutes(sso, { startSession, clearSession, startSsoTest }, now));
   await app.register(spaceRoutes);
   // One upload budget per user across all upload routes (see rate-limit.ts).
   const uploads = uploadLimit(now);

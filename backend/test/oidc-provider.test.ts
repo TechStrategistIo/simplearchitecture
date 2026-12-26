@@ -155,39 +155,81 @@ describe('the federated credential', () => {
     return file;
   }
 
-  const federated = (file: string): Partial<Config> => ({
+  type FileSetting = 'OIDC_CLIENT_ASSERTION_FILE' | 'AZURE_FEDERATED_TOKEN_FILE';
+  const federated = (
+    file: string,
+    setting: FileSetting = 'AZURE_FEDERATED_TOKEN_FILE',
+  ): Partial<Config> => ({
     OIDC_CLIENT_AUTH: 'federated',
-    AZURE_FEDERATED_TOKEN_FILE: file,
+    [setting]: file,
     OIDC_CLIENT_SECRET: undefined,
   });
 
-  it('sends the platform token as the client assertion, read again for every sign-in', async () => {
-    const file = tokenFile('made-up-workload-token-1\n');
+  it.each<FileSetting>(['OIDC_CLIENT_ASSERTION_FILE', 'AZURE_FEDERATED_TOKEN_FILE'])(
+    'sends the token in %s as the client assertion, read again for every sign-in',
+    async (setting) => {
+      const file = tokenFile('made-up-workload-token-1\n');
+      const started = await start(
+        { token_endpoint_auth_methods_supported: entraMethods },
+        federated(file, setting),
+      );
+      const seen: TokenRequest[] = [];
+      started.idp.service.on('beforeTokenSigning', (_token: unknown, request: TokenRequest) => {
+        seen.push(request);
+      });
+
+      expect((await signIn(started.app)).sessionCookie).not.toBe('');
+      // The platform replaces the token before it expires.
+      writeFileSync(file, 'made-up-workload-token-2');
+      expect((await signIn(started.app)).sessionCookie).not.toBe('');
+
+      expect([...new Set(seen.map((request) => request.body.client_assertion))]).toEqual([
+        'made-up-workload-token-1',
+        'made-up-workload-token-2',
+      ]);
+      for (const request of seen) {
+        expect(request.headers.authorization).toBeUndefined();
+        expect(request.body.client_secret).toBeUndefined();
+        expect(request.body.client_id).toBe(clientId);
+        expect(request.body.client_assertion_type).toBe(
+          'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+        );
+      }
+    },
+  );
+
+  it('never puts the token in the logs or a response, also when the provider echoes it', async () => {
+    const token = 'made-up-workload-token';
     const started = await start(
       { token_endpoint_auth_methods_supported: entraMethods },
-      federated(file),
+      federated(tokenFile(token), 'OIDC_CLIENT_ASSERTION_FILE'),
     );
-    const seen: TokenRequest[] = [];
-    started.idp.service.on('beforeTokenSigning', (_token: unknown, request: TokenRequest) => {
-      seen.push(request);
-    });
+    const logs = captureLogs(started.app);
 
-    expect((await signIn(started.app)).sessionCookie).not.toBe('');
-    // The platform replaces the token before it expires.
-    writeFileSync(file, 'made-up-workload-token-2');
-    expect((await signIn(started.app)).sessionCookie).not.toBe('');
+    const good = await signIn(started.app);
+    expect(good.sessionCookie).not.toBe('');
+    started.idp.service.once(
+      'beforeResponse',
+      (response: { statusCode: number; body: unknown }) => {
+        response.statusCode = 401;
+        response.body = { error: 'invalid_client', error_description: `not trusted: ${token}` };
+      },
+    );
+    const refused = await signIn(started.app);
+    expect(refused.sessionCookie).toBe('');
 
-    expect([...new Set(seen.map((request) => request.body.client_assertion))]).toEqual([
-      'made-up-workload-token-1',
-      'made-up-workload-token-2',
-    ]);
-    for (const request of seen) {
-      expect(request.headers.authorization).toBeUndefined();
-      expect(request.body.client_secret).toBeUndefined();
-      expect(request.body.client_id).toBe(clientId);
-      expect(request.body.client_assertion_type).toBe(
-        'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
-      );
+    expect(logs.join('\n')).toContain('signed in');
+    expect(logs.join('\n')).toContain('sign-in rejected');
+    expect(logs.join('\n')).not.toContain(token);
+    const responses = [
+      good.login,
+      good.callback,
+      await me(started.app, good.sessionCookie),
+      refused.login,
+      refused.callback,
+    ];
+    for (const res of responses) {
+      expect(JSON.stringify(res.headers) + res.body).not.toContain(token);
     }
   });
 
