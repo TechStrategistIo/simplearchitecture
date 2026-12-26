@@ -56,7 +56,7 @@ Element types, states and status colours never change with branding.
 
 ### Single sign-on
 
-The **Enabled** switch opens the provider's fields and closes the local users, or the other way round. SSO itself goes on with **Test and turn on**, after a sign-in at the provider that gives you the Admin role, so a wrong setting can't lock anyone out. Turning it off asks for a local Admin's email address and password. The steps are in [Turn SSO on in the app](sign-in.md#turn-sso-on-in-the-app).
+The **Enabled** switch opens the provider's fields and closes the local users, or the other way round. **Test** signs you in at the provider with the settings and changes nothing for anyone. Only when that gives you the Admin role can you choose **Turn on** (or **Save**, when SSO is on already), so a wrong setting can't lock anyone out. Turning it off asks for a local Admin's email address and password. The steps are in [Turn SSO on in the app](sign-in.md#turn-sso-on-in-the-app).
 
 When the host's `OIDC_*` settings set the provider, the page shows them and they can't be changed here. Turning SSO on or off and changing its settings is recorded in the audit trail, never with the client secret.
 

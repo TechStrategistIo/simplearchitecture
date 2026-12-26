@@ -20,9 +20,10 @@ import type { SessionUser } from './sessions.js';
  * with local users, never both. The host's OIDC_* settings come first. Without them, an Admin sets
  * SSO up in the app and it is kept in the database, so every instance follows the same choice.
  *
- * Neither direction can lock everyone out. SSO is turned on (or its settings changed) only by a
- * sign-in at the provider that gives the Admin role, and turned off only with a local Admin's
- * password. SSO_RECOVERY is the host's way back in when the provider no longer works.
+ * Neither direction can lock everyone out. SSO is turned on (or its settings changed) only with
+ * settings that a test sign-in at the provider just gave the Admin role with. The test itself changes
+ * nothing for anyone; putting the settings in use is a second step. SSO is turned off only with a
+ * local Admin's password. SSO_RECOVERY is the host's way back in when the provider no longer works.
  */
 
 /** A provider people can sign in with. */
@@ -69,6 +70,7 @@ export interface SsoOptions {
   /** SESSION_SECRET: the client secret is stored encrypted with a key from it. */
   sessionSecret: string;
   redirectUri: string;
+  now: () => number;
   /** Tests only: a mock provider over plain http. */
   allowInsecureRequests?: boolean;
 }
@@ -86,9 +88,18 @@ interface Row {
   draft_id: string | null;
   draft: unknown;
   draft_secret: string | null;
+  /** The draft that was last tested with success: this draft only when it equals `draft_id`. */
+  tested_id: string | null;
+  tested_at: Date | null;
+  /** The provider's id of the person who signed in for the test. */
+  tested_as: string | null;
 }
 
-const columns = 'enabled, revision, settings, client_secret, draft_id, draft, draft_secret';
+const columns =
+  'enabled, revision, settings, client_secret, draft_id, draft, draft_secret, tested_id, tested_at, tested_as';
+
+/** How long after a successful test its settings can be put in use. */
+const testUsableMs = 60 * 60 * 1000;
 
 const maxAddressLength = 2000;
 const maxClientIdLength = 500;
@@ -131,6 +142,8 @@ function passes(schema: z.ZodType): (value: unknown) => boolean {
   return (value) => schema.safeParse(value).success;
 }
 
+const onSchema = z.strictObject({ testId: z.uuid({ error: 'Give the id of the test.' }) });
+
 const offSchema = z.strictObject({
   email: z.string({ error: 'Enter an email address.' }).max(1000),
   password: z.string({ error: 'Enter a password.' }).max(1000),
@@ -140,6 +153,8 @@ const insertAudit = `insert into audit (action, user_id, user_name, details)
   values ($1, $2, $3, $4::text::jsonb)`;
 
 export const ssoHostMessage = "SSO is set by the host's OIDC_* settings and can't be changed here.";
+export const ssoNotTestedMessage =
+  "This test can't be used any more: it is over an hour old, or something changed since. Test the settings again.";
 export const ssoRecoveryMessage =
   'The app was started with SSO_RECOVERY, which keeps SSO off. Remove it from the host and start the app again first.';
 
@@ -255,12 +270,14 @@ export class SsoService {
         settings: { issuer, clientId, rolesClaim: claim, roleValues },
         hasClientSecret: true,
         draft: null,
+        test: null,
         redirectUri,
       };
     }
     const row = await this.#row(this.#options.db);
     const settings = this.#schema.safeParse(row?.settings);
     const draft = this.#schema.safeParse(row?.draft);
+    const tested = recovery ? undefined : this.#tested(row);
     return {
       enabled: row?.enabled === true,
       managedBy: 'app',
@@ -269,6 +286,13 @@ export class SsoService {
       hasClientSecret:
         settings.success && this.#unseal(row?.client_secret, settings.data) !== undefined,
       draft: draft.success ? draft.data : null,
+      test: tested
+        ? {
+            id: tested.id,
+            expiresAt: new Date(tested.expiresAt).toISOString(),
+            signsOut: tested.signsOut,
+          }
+        : null,
       redirectUri,
     };
   }
@@ -280,7 +304,7 @@ export class SsoService {
 
   /**
    * An Admin tries settings: keeps them as the draft and gives the provider's address for a
-   * sign-in with them. Nothing changes for anyone until finishTest.
+   * sign-in with them. Nothing changes for anyone until turnOn.
    */
   async startTest(body: unknown): Promise<{ location: URL; checks: LoginChecks; draftId: string }> {
     this.#changeable();
@@ -307,6 +331,10 @@ export class SsoService {
         : clientSecret;
     if (secret === undefined) throw new SsoRequestError(422, 'Enter the client secret.');
 
+    // Only the last test counts: one that can't even reach the provider ends the one before it too.
+    await this.#options.db.query(
+      'update sso_settings set tested_id = null, tested_at = null, tested_as = null where id = 1',
+    );
     let start: Awaited<ReturnType<OidcClient['startLogin']>>;
     try {
       start = await this.#provider(settings, secret).oidc.startLogin();
@@ -330,16 +358,15 @@ export class SsoService {
   }
 
   /**
-   * The end of a test sign-in. With the Admin role, the draft becomes the settings in use and SSO
-   * is on: the sessions and AI agent connections from before end, unless only the client secret
-   * changed. Anything else changes nothing.
+   * The end of a test sign-in. With the Admin role, the draft counts as tested, so turnOn takes it
+   * for an hour. Nothing changes for anyone.
    */
   async finishTest(
     draftId: string,
     callbackSearch: string,
     checks: LoginChecks,
     actor: Actor,
-  ): Promise<{ outcome: 'on'; user: SessionUser } | { outcome: Exclude<SsoTestOutcome, 'on'> }> {
+  ): Promise<SsoTestOutcome> {
     const { db, log } = this.#options;
     const row = await this.#row(db);
     const settings = this.#schema.safeParse(row?.draft);
@@ -351,7 +378,7 @@ export class SsoService {
       !settings.success ||
       secret === undefined
     ) {
-      return { outcome: 'expired' };
+      return 'expired';
     }
     const provider = this.#provider(settings.data, secret);
     let user: SessionUser;
@@ -360,43 +387,91 @@ export class SsoService {
       user = userFromClaims(claims, provider.rolesClaim, provider.roleValues);
     } catch (error) {
       log.warn({ reason: describeError(error) }, 'SSO test: sign-in rejected');
-      return { outcome: clientRefused(error) ? 'client' : 'sign-in' };
+      return clientRefused(error) ? 'client' : 'sign-in';
     }
     if (!user.roles.includes('Admin')) {
       log.warn({ roles: user.roles }, 'SSO test: the sign-in gave no Admin role');
-      return { outcome: 'not-admin' };
+      return 'not-admin';
     }
 
-    const done = await db.transaction(async (tx) => {
+    // Marked once, and only while no newer test took its place.
+    const marked = await db.query(
+      `update sso_settings set tested_id = draft_id, tested_at = $2::timestamptz, tested_as = $3
+       where id = 1 and draft_id = $1::uuid and tested_id is distinct from draft_id returning id`,
+      [draftId, new Date(this.#options.now()).toISOString(), user.id],
+    );
+    if (marked.length === 0) return 'expired';
+    log.info({ userId: actor.id, signedInAs: user.id }, 'SSO settings tested');
+    return 'tested';
+  }
+
+  /** The draft, when a test of it worked and can still be used. */
+  #tested(row: Row | undefined) {
+    if (row === undefined || row.draft_id === null || row.tested_id !== row.draft_id) {
+      return undefined;
+    }
+    if (row.tested_at === null) return undefined;
+    const expiresAt = new Date(row.tested_at).getTime() + testUsableMs;
+    const settings = this.#schema.safeParse(row.draft);
+    if (
+      this.#options.now() > expiresAt ||
+      !settings.success ||
+      this.#unseal(row.draft_secret, settings.data) === undefined
+    ) {
+      return undefined;
+    }
+    const inUse = row.enabled ? this.#schema.safeParse(row.settings).data : undefined;
+    return {
+      id: row.draft_id,
+      issuer: settings.data.issuer,
+      testedAs: row.tested_as,
+      expiresAt,
+      signsOut: !this.#sameProvider(inUse, settings.data),
+    };
+  }
+
+  /**
+   * Puts the settings of a successful test in use: SSO is on. They come from the draft, never from
+   * the request, so they are exactly what was tested. The sessions and AI agent connections from
+   * before end, the Admin's own included, unless only the client secret changed. Says whether they
+   * did.
+   */
+  async turnOn(body: unknown, actor: Actor): Promise<boolean> {
+    this.#changeable();
+    const input = onSchema.safeParse(body);
+    if (!input.success) {
+      throw new SsoRequestError(422, input.error.issues[0]?.message ?? 'The request is not valid.');
+    }
+    const { db, log } = this.#options;
+    const { action, tested } = await db.transaction(async (tx) => {
       const before = await this.#row(tx, true);
-      // Another Admin's test took its place meanwhile.
-      if (before?.draft_id !== draftId) return undefined;
-      const same =
-        before.enabled &&
-        this.#sameProvider(this.#schema.safeParse(before.settings).data, settings.data);
+      const tested = this.#tested(before);
+      if (before === undefined || tested?.id !== input.data.testId) {
+        throw new SsoRequestError(409, ssoNotTestedMessage);
+      }
       await tx.query(
         `update sso_settings
          set enabled = true, revision = revision + 1, settings = draft, client_secret = draft_secret,
-             draft_id = null, draft = null, draft_secret = null, updated_at = now()
+             draft_id = null, draft = null, draft_secret = null,
+             tested_id = null, tested_at = null, tested_as = null, updated_at = now()
          where id = 1`,
       );
-      if (!same) await this.#signEveryoneOut(tx);
+      if (tested.signsOut) await this.#signEveryoneOut(tx);
       const action = before.enabled ? 'sso-changed' : 'sso-turned-on';
       await tx.query(insertAudit, [
         action,
         actor.id,
         actor.name,
-        JSON.stringify({ issuer: settings.data.issuer, signedInAs: user.id }),
+        JSON.stringify({ issuer: tested.issuer, signedInAs: tested.testedAs }),
       ]);
-      return { action, same };
+      return { action, tested };
     });
-    if (done === undefined) return { outcome: 'expired' };
-    if (!done.same) await this.#signEveryoneOut(db);
+    if (tested.signsOut) await this.#signEveryoneOut(db);
     log.info(
-      { audit: done.action, userId: actor.id, signedInAs: user.id },
-      done.action === 'sso-turned-on' ? 'SSO turned on' : 'SSO settings changed',
+      { audit: action, userId: actor.id, signedInAs: tested.testedAs },
+      action === 'sso-turned-on' ? 'SSO turned on' : 'SSO settings changed',
     );
-    return { outcome: 'on', user };
+    return tested.signsOut;
   }
 
   #sameProvider(a: Omit<Provider, 'oidc'> | undefined, b: Omit<Provider, 'oidc'>): boolean {
@@ -420,11 +495,13 @@ export class SsoService {
     await db.query('delete from mcp_connections');
   }
 
+  /** A test doesn't outlive the way of signing in it was made in. */
   async #off(actor: Actor | undefined, action: string): Promise<boolean> {
     const { db } = this.#options;
     const changed = await db.transaction(async (tx) => {
       const rows = await tx.query<{ revision: number }>(
-        `update sso_settings set enabled = false, revision = revision + 1, updated_at = now()
+        `update sso_settings set enabled = false, revision = revision + 1, updated_at = now(),
+             tested_id = null, tested_at = null, tested_as = null
          where id = 1 and enabled returning revision`,
       );
       if (rows.length === 0) return false;

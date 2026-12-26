@@ -1,6 +1,6 @@
-import type { ApiError, SsoSettings, SsoTestResult } from '@simplearchitecture/shared';
+import type { ApiError, SsoOnResult, SsoSettings, SsoTestResult } from '@simplearchitecture/shared';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import type { StartSession, StartSsoTest } from '../auth/auth.js';
+import type { ClearSession, StartSession, StartSsoTest } from '../auth/auth.js';
 import { SsoRequestError, type SsoService } from '../auth/sso-service.js';
 import { errorBody } from '../errors.js';
 import { rateLimit, RateLimiter } from '../rate-limit.js';
@@ -8,7 +8,8 @@ import { requireMediaType } from './body.js';
 
 /**
  * Admin → Users & SSO, the SSO part. The rules are in SsoService; these routes only translate. A
- * test sign-in ends at /auth/callback (see auth/auth.ts), which is what turns SSO on.
+ * test sign-in ends at /auth/callback (see auth/auth.ts) and changes nothing for anyone;
+ * /api/sso/on then puts the tested settings in use.
  */
 
 const admin = { access: { space: 'admin' } } as const;
@@ -17,7 +18,7 @@ const jsonOnly = requireMediaType(
   'Send the SSO settings as application/json',
 );
 const bodyLimit = 16 * 1024;
-/** Tests and turning off, both together, per Admin per minute: each calls out or checks a password. */
+/** Tests, turning on and turning off, all together, per Admin per minute. */
 export const ssoChangesPerMinute = 10;
 
 function refused(reply: FastifyReply, error: unknown): FastifyReply {
@@ -35,7 +36,7 @@ function userOf(request: FastifyRequest) {
 
 export function ssoRoutes(
   sso: SsoService,
-  start: { startSession: StartSession; startSsoTest: StartSsoTest },
+  auth: { startSession: StartSession; clearSession: ClearSession; startSsoTest: StartSsoTest },
   now: () => number,
 ): FastifyPluginAsync {
   const changes = rateLimit(
@@ -51,7 +52,21 @@ export function ssoRoutes(
       { config: admin, bodyLimit, onRequest: [jsonOnly, changes] },
       async (request, reply) => {
         try {
-          return { location: await start.startSsoTest(request, reply, request.body) };
+          return { location: await auth.startSsoTest(request, reply, request.body) };
+        } catch (error) {
+          return refused(reply, error);
+        }
+      },
+    );
+
+    app.post<{ Reply: SsoOnResult | ApiError }>(
+      '/api/sso/on',
+      { config: admin, bodyLimit, onRequest: [jsonOnly, changes] },
+      async (request, reply) => {
+        try {
+          const signedOut = await sso.turnOn(request.body, userOf(request));
+          if (signedOut) auth.clearSession(reply);
+          return { signedOut };
         } catch (error) {
           return refused(reply, error);
         }
@@ -66,7 +81,7 @@ export function ssoRoutes(
         try {
           const user = await sso.turnOff(request.body, userOf(request));
           const { revision } = await sso.current();
-          await start.startSession(request, reply, user, revision);
+          await auth.startSession(request, reply, user, revision);
           return await reply.code(204).send();
         } catch (error) {
           return refused(reply, error);

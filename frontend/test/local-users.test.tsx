@@ -29,6 +29,7 @@ const ssoOff: SsoSettings = {
   settings: null,
   hasClientSecret: false,
   draft: null,
+  test: null,
   redirectUri: 'https://architecture.example.com/auth/callback',
 };
 

@@ -5,17 +5,19 @@ import {
   type SsoProviderSettings,
   type SsoSettings,
   type SsoTestOutcome,
+  type SsoUsableTest,
 } from '@simplearchitecture/shared';
-import { useRef, useState, type SyntheticEvent } from 'react';
-import { ApiRequestError, startSsoTest, turnSsoOff } from '../api';
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { ApiRequestError, startSsoTest, turnSsoOff, turnSsoOn } from '../api';
 import { browser } from '../agents/browser';
 import { Icon } from '../icons';
 import { Modal } from '../modelling/dialogs';
 
 /**
- * Admin → Users & SSO, the SSO part: a switch and the provider's settings. SSO goes on (and changed
- * settings are used) only after a test sign-in at the provider that gives the Admin role, and off
- * only with a local Admin's password, so nobody is locked out by either.
+ * Admin → Users & SSO, the SSO part: a switch and the provider's settings. A test sign-in at the
+ * provider changes nothing for anyone. Only when it gave the Admin role can SSO go on (or changed
+ * settings be used), as a second step. SSO goes off only with a local Admin's password, so nobody is
+ * locked out by either.
  */
 
 const emptySettings: SsoProviderSettings = {
@@ -30,7 +32,7 @@ export function ssoOutcomeOf(value: string | null): SsoTestOutcome | null {
   return ssoTestOutcomes.find((outcome) => outcome === value) ?? null;
 }
 
-const failures: Record<Exclude<SsoTestOutcome, 'on'>, string> = {
+const failures: Record<Exclude<SsoTestOutcome, 'tested'>, string> = {
   expired: 'The test sign-in took too long, or a newer one took its place. Test again.',
   client:
     'The provider refused the client ID or the client secret. Check both, enter the secret again and test again.',
@@ -44,6 +46,116 @@ function message(error: unknown, fallback: string): string {
   return error instanceof ApiRequestError && error.status !== 0 && error.status < 500
     ? error.message
     : fallback;
+}
+
+function sameSettings(a: SsoProviderSettings, b: SsoProviderSettings): boolean {
+  return (
+    a.issuer === b.issuer &&
+    a.clientId === b.clientId &&
+    a.rolesClaim === b.rolesClaim &&
+    roles.every((role) => a.roleValues[role] === b.roleValues[role])
+  );
+}
+
+/** Confirms putting the tested settings in use, and says who is signed out by it. */
+function TurnOnDialog({
+  test,
+  enabled,
+  onCancel,
+  onRefused,
+  onSaved,
+}: {
+  test: SsoUsableTest;
+  /** SSO is on already: its settings change. */
+  enabled: boolean;
+  onCancel: () => void;
+  /** The server doesn't take the test any more. */
+  onRefused: (reason: string) => void;
+  /** In use, and nobody was signed out. */
+  onSaved: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const words = !enabled
+    ? {
+        title: 'Turn SSO on?',
+        text: "Everyone is signed out, including you, and AI agents are disconnected. From then on, people sign in through the provider, and local users can't sign in.",
+      }
+    : test.signsOut
+      ? {
+          title: 'Save the new settings?',
+          text: 'Everyone is signed out, including you, and AI agents are disconnected. From then on, people sign in with the new settings.',
+        }
+      : {
+          title: 'Save the tested settings?',
+          text: 'Nobody is signed out, and AI agents stay connected. The app uses the tested settings from now on.',
+        };
+
+  const confirm = () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    turnSsoOn({ testId: test.id })
+      .then((signedOut) => {
+        // Signed out: the whole app loads again, and stays busy here until it does.
+        if (signedOut) browser.leave('/admin/users');
+        else onSaved();
+      })
+      .catch((failure: unknown) => {
+        if (failure instanceof ApiRequestError && failure.status === 409) {
+          onRefused(failure.message);
+          return;
+        }
+        setError(
+          message(
+            failure,
+            enabled ? "Couldn't save the settings. Try again." : "Couldn't turn SSO on. Try again.",
+          ),
+        );
+        setBusy(false);
+      });
+  };
+
+  return (
+    <Modal
+      id="sso-on"
+      className="property-dialog"
+      onCancel={onCancel}
+      busy={busy}
+      initialFocus={cancel}
+      describedBy="sso-on-text"
+    >
+      <h2 id="sso-on-title">{words.title}</h2>
+      <p id="sso-on-text">{words.text}</p>
+      {error !== null && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="row">
+        <button
+          ref={cancel}
+          className="btn"
+          type="button"
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (!busy) onCancel();
+          }}
+        >
+          Cancel
+        </button>
+        <button
+          className="btn primary"
+          type="button"
+          aria-disabled={busy || undefined}
+          onClick={confirm}
+        >
+          {enabled ? (busy ? 'Saving…' : 'Save') : busy ? 'Turning on…' : 'Turn on'}
+        </button>
+      </div>
+    </Modal>
+  );
 }
 
 /** Turning SSO off takes a local Admin's sign-in: proof that someone can sign in afterwards. */
@@ -194,6 +306,7 @@ export function SsoCard({
   outcome,
   on,
   onSwitch,
+  onReload,
 }: {
   sso: SsoSettings;
   /** How the test sign-in that the browser just came back from ended. */
@@ -201,19 +314,53 @@ export function SsoCard({
   /** The switch: on before SSO is, while an Admin fills in and tests the settings. */
   on: boolean;
   onSwitch: (on: boolean) => void;
+  /** Reads `sso` again, after a change or a refusal. */
+  onReload: () => void;
 }) {
-  const failed = outcome !== null && outcome !== 'on' ? failures[outcome] : null;
-  // What was tried comes back after a failed test. While SSO is on, the settings in use otherwise.
+  const fixed = sso.managedBy === 'host' || sso.recovery;
+  const failed = outcome !== null && outcome !== 'tested' ? failures[outcome] : null;
+  // What was tried comes back after a test. While SSO is on, the settings in use otherwise.
   const kept =
-    (sso.enabled && failed === null ? sso.settings : (sso.draft ?? sso.settings)) ?? emptySettings;
+    (sso.enabled && outcome === null && sso.test === null
+      ? sso.settings
+      : (sso.draft ?? sso.settings)) ?? emptySettings;
   const [settings, setSettings] = useState<SsoProviderSettings>(kept);
   const [secret, setSecret] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    outcome === 'tested' && sso.test === null && !fixed
+      ? "This test can't be used any more. Test again."
+      : null,
+  );
   const [turningOff, setTurningOff] = useState(false);
+  const [turningOn, setTurningOn] = useState<SsoUsableTest | null>(null);
+  // Only a test from before counts then: a new one leaves this page and comes back.
+  const [testUsed, setTestUsed] = useState(failed !== null);
+  const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState('');
+  const note = useRef<HTMLParagraphElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
+  const testButton = useRef<HTMLButtonElement>(null);
+  const turnOnButton = useRef<HTMLButtonElement>(null);
+  const afterDialog = useRef<HTMLButtonElement | null>(null);
 
-  const fixed = sso.managedBy === 'host' || sso.recovery;
+  // Back from the provider: to how the test ended.
+  const cameBack = useRef(outcome !== null);
+  useEffect(() => {
+    if (cameBack.current) (alert.current ?? note.current)?.focus();
+    cameBack.current = false;
+  }, []);
+
+  // Once the dialog is gone: nothing outside it takes the focus before.
+  useEffect(() => {
+    if (turningOn !== null) return;
+    afterDialog.current?.focus();
+    afterDialog.current = null;
+  }, [turningOn]);
+
+  const usableTest = testUsed ? null : sso.test;
+  const tested =
+    usableTest !== null && secret === '' && sso.draft !== null && sameSettings(settings, sso.draft);
   // The app keeps a secret for the issuer and client ID it was entered for, and for no other.
   const keepsSecretFor = (each: SsoProviderSettings | null) =>
     each !== null && each.issuer === settings.issuer && each.clientId === settings.clientId;
@@ -222,6 +369,12 @@ export function SsoCard({
 
   const set = (change: Partial<SsoProviderSettings>) => {
     setSettings((now) => ({ ...now, ...change }));
+    setSaved(false);
+  };
+
+  const closeTurnOn = (focus: HTMLButtonElement | null) => {
+    afterDialog.current = focus;
+    setTurningOn(null);
   };
 
   const test = (event: SyntheticEvent) => {
@@ -236,6 +389,8 @@ export function SsoCard({
       .catch((failure: unknown) => {
         setError(message(failure, "Couldn't start the test sign-in. Try again."));
         setBusy(false);
+        // A try that failed at the provider ended the test before it.
+        onReload();
       });
   };
 
@@ -245,6 +400,30 @@ export function SsoCard({
     Viewer: 'Value for Viewer',
   };
   const shownError = error ?? failed;
+  const canTest = on && !fixed;
+  const hint = tested
+    ? null
+    : (usableTest === null
+        ? 'Test the settings before you '
+        : 'The settings have changed since the test. Test them again before you ') +
+      (sso.enabled ? 'save them.' : 'turn SSO on.');
+  const until =
+    usableTest === null
+      ? ''
+      : new Date(usableTest.expiresAt).toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+  const noteText = saved
+    ? 'The settings are saved and in use. Nobody was signed out.'
+    : tested
+      ? 'The test sign-in worked and gave you the Admin role. These settings are tested but not in use yet: ' +
+        (sso.enabled
+          ? `people still sign in with the earlier ones. You can save them until ${until}.`
+          : `people still sign in with local users. You can turn SSO on with them until ${until}.`)
+      : sso.enabled
+        ? null
+        : "SSO isn't on yet. Test the settings first: you sign in at the provider, and it must give you the Admin role. A test changes nothing for anyone.";
 
   return (
     <section className="table-card sso-card" aria-labelledby="sso-title">
@@ -283,21 +462,15 @@ export function SsoCard({
           the host and start the app again to turn SSO on.
         </p>
       )}
-      {outcome === 'on' && sso.enabled && (
-        <p className="sso-note" role="status">
-          The test sign-in worked: these settings are in use, and you are signed in through the
-          provider.
-        </p>
-      )}
-      {on && !sso.enabled && (
-        <p className="sso-note" role="status">
-          SSO isn&apos;t on yet. It goes on when you test it: you sign in at the provider, and it
-          must give you the Admin role. Everyone else is then signed out, and AI agents must be
-          connected again.
-        </p>
-      )}
+      <div role="status">
+        {canTest && noteText !== null && (
+          <p ref={note} className="sso-note" tabIndex={-1}>
+            {noteText}
+          </p>
+        )}
+      </div>
       {shownError !== null && (
-        <p className="alert" role="alert">
+        <p ref={alert} className="alert" role="alert" tabIndex={-1}>
           {shownError}
           {error === null && ' Nothing has changed.'}
         </p>
@@ -370,7 +543,10 @@ export function SsoCard({
               type="password"
               required={!secretKept && sso.managedBy === 'app'}
               value={secret}
-              onChange={setSecret}
+              onChange={(value) => {
+                setSecret(value);
+                setSaved(false);
+              }}
               hint={
                 sso.managedBy === 'host'
                   ? 'Never shown.'
@@ -408,14 +584,63 @@ export function SsoCard({
           </p>
         </fieldset>
 
-        {on && !fixed && (
+        {canTest && (
           <div className="sso-actions">
-            <button type="submit" className="btn primary" aria-disabled={busy || undefined}>
-              {busy ? 'Going to the provider…' : sso.enabled ? 'Test and save' : 'Test and turn on'}
+            <button
+              ref={testButton}
+              type="submit"
+              className={tested ? 'btn' : 'btn primary'}
+              aria-disabled={busy || undefined}
+            >
+              {busy ? 'Going to the provider…' : 'Test'}
+            </button>
+            <button
+              ref={turnOnButton}
+              type="button"
+              className={tested ? 'btn primary' : 'btn'}
+              aria-disabled={!tested || busy || undefined}
+              data-guarded={!tested || busy ? '' : undefined}
+              aria-describedby={hint === null ? undefined : 'sso-on-hint'}
+              onClick={() => {
+                if (!tested || busy) return;
+                setError(null);
+                setTurningOn(usableTest);
+              }}
+            >
+              {sso.enabled ? 'Save' : 'Turn on'}
             </button>
           </div>
         )}
+        <div role="status">
+          {canTest && hint !== null && (
+            <p className="hint sso-on-hint" id="sso-on-hint">
+              {hint}
+            </p>
+          )}
+        </div>
       </form>
+
+      {turningOn !== null && (
+        <TurnOnDialog
+          test={turningOn}
+          enabled={sso.enabled}
+          onCancel={() => {
+            closeTurnOn(turnOnButton.current);
+          }}
+          onRefused={(reason) => {
+            setTestUsed(true);
+            setError(reason);
+            closeTurnOn(testButton.current);
+            onReload();
+          }}
+          onSaved={() => {
+            setTestUsed(true);
+            setSaved(true);
+            closeTurnOn(turnOnButton.current);
+            onReload();
+          }}
+        />
+      )}
 
       {turningOff && (
         <TurnOffDialog

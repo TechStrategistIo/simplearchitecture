@@ -90,6 +90,7 @@ const expectedAccess: Record<string, Level> = {
   'DELETE /api/users/:id': 'admin',
   'GET /api/sso': 'admin',
   'POST /api/sso/test': 'admin',
+  'POST /api/sso/on': 'admin',
   'POST /api/sso/off': 'admin',
   'PUT /api/admin/branding': 'admin',
   'DELETE /api/admin/branding': 'admin',

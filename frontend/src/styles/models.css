@@ -1048,7 +1048,13 @@ th[aria-sort] .sort {
 }
 
 .sso-actions {
+  display: flex;
+  gap: 8px;
   margin-top: 20px;
+}
+
+.sso-card .sso-on-hint {
+  margin-top: 8px;
 }
 
 /* Room for the last field's focus ring, which the scrolling body would cut off. */

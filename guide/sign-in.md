@@ -36,14 +36,15 @@ Register the app at the provider first: see [Register the app at your provider](
 
 1. Open **Admin → Users & SSO** and turn the **Enabled** switch on. The provider's fields open, and the local users can't be changed while you work on SSO. Nobody is affected yet.
 2. Fill in the **Issuer**, **Client ID**, **Client secret**, **Roles claim** and the value that gives each role. The **Redirect address** to register at the provider is at the top, with a **Copy** button.
-3. Choose **Test and turn on**. You sign in at the provider. Only when that sign-in gives you the Admin role does SSO go on. Otherwise nothing changes, the page says what went wrong, and your entries are still there.
+3. Choose **Test**. You sign in at the provider and come back to the page. A test changes nothing for anyone: nobody is signed out, and AI agents stay connected. If the sign-in fails or doesn't give you the Admin role, the page says what went wrong, and your entries are still there.
+4. Choose **Turn on**, and confirm. This is possible for 1 hour after a successful test, with exactly the settings that were tested. If you change one, or you or another Admin start another test, only that new test counts.
 
-From then on, everyone signs in with the provider. The people who were signed in are signed out, and AI agents must be connected again. People get new ids, so the audit trail shows them as new users.
+From then on, everyone signs in with the provider. Everyone who was signed in is signed out, including you, and AI agents must be connected again. People get new ids, so the audit trail shows them as new users.
 
-- **Changing the settings** works the same way, with **Test and save**: the old settings stay in use until the test succeeds. A new client secret alone signs nobody else out. Replace it before the old one expires at the provider.
+- **Changing the settings** works the same way, with **Test** and then **Save**: the old settings stay in use until you save. A new client secret alone signs nobody out, and AI agents stay connected. Replace it before the old one expires at the provider.
 - **Turning SSO off** asks for the email address and password of a local Admin, so that someone can sign in afterwards. Everyone else is signed out, and the local users work again as they were. The settings are kept for the next time. **Keep the password of one local Admin somewhere safe.**
 - **The client secret** is stored in the database, encrypted with a key made from `SESSION_SECRET`. The app never shows it again. After a change of `SESSION_SECRET`, sign-in with SSO stops until an Admin who is still signed in enters the secret again, or the host uses `SSO_RECOVERY`.
-- A federated credential instead of a client secret (`OIDC_CLIENT_AUTH=federated`) can be set in the host's settings only.
+- A token file instead of a client secret (`OIDC_CLIENT_AUTH=federated`) can be set in the host's settings only. See [A token file instead of a client secret](#a-token-file-instead-of-a-client-secret).
 
 **If nobody can sign in with SSO** (the client secret expired, say, or the provider is gone), the host can go back to local users:
 
@@ -65,6 +66,27 @@ The names below are those of the host's settings. In the app, the fields are cal
 Fill the values in under **Admin → Users & SSO**, or in the host's settings: see [Hosting the image](hosting.md#settings). For Microsoft Entra ID, the steps are in [Azure examples](azure.md#microsoft-entra-id).
 
 **Warning:** if the claim holds group names, use groups that ordinary users can't create, join or rename. Anyone who can make a group with the name that gives Admin becomes an Admin of this app. Prefer the provider's roles, or fixed group ids, where it has them.
+
+## A token file instead of a client secret
+
+Where the platform gives the app a token of its own, such as a Kubernetes service account token, the app can use that to prove itself to the provider. There is then no client secret to store or renew. Set this up in the host's settings only, next to the other `OIDC_*` settings:
+
+| Variable                     | Value                                                                                           |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| `OIDC_CLIENT_AUTH`           | `federated` (unset or `secret`: the client secret, as usual)                                    |
+| `OIDC_CLIENT_ASSERTION_FILE` | The path of the file that holds the token, such as `/var/run/secrets/tokens/simplearchitecture` |
+
+`OIDC_CLIENT_SECRET` is then not read. Without `OIDC_CLIENT_ASSERTION_FILE`, the app uses the file in `AZURE_FEDERATED_TOKEN_FILE`, which Azure Workload Identity sets (see [Azure examples](azure.md#azure-kubernetes-service-with-workload-identity)). With neither, the app doesn't start, and its log names both.
+
+**What the provider must support.** It must accept a token from another issuer, such as your Kubernetes cluster, as proof of the app's identity. Offering `private_key_jwt` is needed, but not enough: normally the client signs that token itself, with its own client ID as issuer and subject, and many providers accept only that. A platform's token names the platform as issuer and the workload as subject. Check the provider's documentation for federated credentials or workload identity federation.
+
+For it to work:
+
+1. At the provider, let the app's registration trust the platform's issuer, with the subject of the app's own workload only (on Kubernetes, `system:serviceaccount:<namespace>:<service account>`).
+2. Give the token the audience the provider expects. On Kubernetes, mount a projected service account token with that `audience`.
+3. Make the file readable for the user the app runs as, and for nothing else.
+
+The app reads the file again for every request to the provider, so a token the platform replaces is used without a restart. The token is never logged or sent to the browser.
 
 ## Sign-out
 
