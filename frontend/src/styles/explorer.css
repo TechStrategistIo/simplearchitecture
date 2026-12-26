@@ -1974,7 +1974,7 @@
   margin: 0;
 }
 
-.props div {
+.props > div {
   display: grid;
   grid-template-columns: 120px 1fr;
   gap: 8px;
@@ -1994,7 +1994,7 @@
 }
 
 /* The Data row's lists: each name on its own line, its values below, the full value column wide. */
-.props.is-stacked div {
+.props.is-stacked > div {
   grid-template-columns: 1fr;
   gap: 2px;
 }
