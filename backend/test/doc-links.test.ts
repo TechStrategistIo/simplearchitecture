@@ -108,10 +108,10 @@ describe('deploy/check-doc-links.mjs', () => {
     expect(check(root)).toMatchObject({ status: 0, broken: [] });
   });
 
-  it('runs in CI, in the check job, and as npm run check:links', () => {
+  it('runs in CI, in the static job, and as npm run check:links', () => {
     const ci = readText('.github/workflows/ci.yml');
-    const checkJob = ci.slice(ci.indexOf('\n  check:\n'), ci.indexOf('\n  image:\n'));
-    expect(checkJob).toContain('npm run check:links');
+    const staticJob = ci.slice(ci.indexOf('\n  static:\n'), ci.indexOf('\n  test:\n'));
+    expect(staticJob).toContain('npm run check:links');
     const pkg = JSON.parse(readText('package.json')) as { scripts: Record<string, string> };
     expect(pkg.scripts['check:links']).toBe('node deploy/check-doc-links.mjs');
   });

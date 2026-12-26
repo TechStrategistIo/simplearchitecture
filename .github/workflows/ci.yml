@@ -31,10 +31,37 @@ env:
   BINFMT_IMAGE: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
 jobs:
-  check:
-    name: Lint, typecheck and test
+  static:
+    name: Lint, typecheck, links and audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      # Every relative link and #anchor in the README, guide/ and metamodel/ resolves. Not a test, so
+      # a copy of the app with documents of its own still passes the tests.
+      - run: npm run check:links
+      # High and critical advisories in what the image ships (production dependencies).
+      - run: npm audit --omit=dev --audit-level=high
+
+  test:
+    name: Tests (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # Each shard runs its part of the test files; together they are the whole suite. A failure in
+    # one doesn't stop the others, so one run shows every failing test.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/4, 2/4, 3/4, 4/4]
     # A throwaway PostgreSQL for the tests that need a real server (THROWAWAY_DATABASE_URL below);
     # the rest run on PGlite. The Compose example's image. Only on the runner's loopback, so a plain
     # connection with no password: it holds nothing but the tests' made-up data.
@@ -59,16 +86,35 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
+      - name: Run this shard's tests
         env:
+          SHARD: ${{ matrix.shard }}
           THROWAWAY_DATABASE_URL: postgres://postgres@127.0.0.1:55432/postgres?sslmode=disable
-      # Every relative link and #anchor in the README, guide/ and metamodel/ resolves. Not a test, so
-      # a copy of the app with documents of its own still passes the tests.
-      - run: npm run check:links
-      # High and critical advisories in what the image ships (production dependencies).
-      - run: npm audit --omit=dev --audit-level=high
+        run: npm test -- --shard="$SHARD"
+
+  check:
+    # The ruleset requires a check with exactly this name before a merge, and publish needs this job.
+    name: Lint, typecheck and test
+    needs: [static, test]
+    # Always runs: GitHub counts a skipped required check as passed, and without this a failed job
+    # above would skip it.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Anything but success (failure, cancelled, skipped) fails. The tests count as one result,
+      # which is success only when every shard passed.
+      - name: Require every check to have passed
+        env:
+          STATIC: ${{ needs.static.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "Lint, typecheck, links and audit: $STATIC"
+          echo "Tests: $TEST"
+          if [ "$STATIC" != success ] || [ "$TEST" != success ]; then
+            echo "::error::Not every check passed. See the jobs above."
+            exit 1
+          fi
 
   image:
     name: Build, check and scan the image
