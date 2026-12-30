@@ -15,7 +15,7 @@
     "@fastify/cookie": "^11.1.6",
     "@fastify/helmet": "^13.2.1",
     "@modelcontextprotocol/server": "2.6.0",
-    "fast-xml-parser": "^5.12.1",
+    "fast-xml-parser": "^5.12.2",
     "fastify": "^5.12.10",
     "helmet": "^9.0.0",
     "jose": "^6.3.1",
